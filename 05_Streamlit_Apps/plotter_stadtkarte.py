@@ -1,5 +1,14 @@
 """Start mit: python -m streamlit run plotter_stadtkarte.py"""
 
+from math import isfinite
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+from xml.etree import ElementTree
+import json
+
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -517,40 +526,6 @@ function startMap() {
       element.tags?.highway && element.tags.area !== "yes" && Array.isArray(element.geometry));
   }
 
-  function osmMapUrl([south, west, north, east]) {
-    // Limit these queries to small excerpts on the main OSM API.
-    if ((north - south) * (east - west) > 0.02) return null;
-    return "https://api.openstreetmap.org/api/0.6/map?" +
-      new URLSearchParams({bbox: [west, south, east, north].join(",")});
-  }
-
-  async function loadRoads(query, directUrl, report) {
-    const params = new URLSearchParams({data: query});
-    const servers = [
-      ["Overpass", "https://overpass-api.de/api/interpreter?" + params],
-      ["Private.coffee", "https://overpass.private.coffee/api/interpreter?" + params]
-    ];
-    if (directUrl) servers.unshift(["OpenStreetMap", directUrl]);
-    const errors = [];
-    for (const [name, url] of servers) {
-      report("Lade Straßen · " + name + " …");
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
-      try {
-        const response = await fetch(url, {signal: controller.signal});
-        if (!response.ok) throw new Error("HTTP " + response.status);
-        return parseRoads(await response.text());
-      } catch (error) {
-        const detail = controller.signal.aborted ? "Zeitlimit" :
-          error instanceof TypeError ? "Netzwerkzugriff fehlgeschlagen" : error.message;
-        errors.push(name + ": " + detail);
-      } finally {
-        clearTimeout(timeout);
-      }
-    }
-    throw new Error(errors.join(" · "));
-  }
-
   const exportButton = control("export-svg");
   const downloadLink = control("download-svg");
   const svgSource = control("svg-source");
@@ -575,7 +550,6 @@ function startMap() {
       message.textContent = "Der Export unterstützt derzeit Ausschnitte zwischen −180° und 180° Länge.";
       return;
     }
-    const directUrl = osmMapUrl(bounds);
     const {paperWidth, paperHeight, shape, rotation} = format;
     const polygon = shapePolygon(shape, selection.widthMm, selection.heightMm);
     const center = map.project(selectionCenter, 0);
@@ -596,9 +570,8 @@ function startMap() {
     };
     exportButton.disabled = true;
     try {
-      const query = '[out:json][timeout:12];way["highway"]["area"!="yes"](' +
-        bounds.join(",") + ');out geom;';
-      const ways = await loadRoads(query, directUrl, text => { message.textContent = text; });
+      message.textContent = "Streamlit lädt Straßendaten …";
+      const ways = parseRoads(await requestRoads(bounds));
       const result = roadsToSvg(ways, geometry);
       if (!result) {
         message.textContent = "Keine Straßenlinien in diesem Ausschnitt gefunden.";
@@ -611,7 +584,8 @@ function startMap() {
       svgSource.hidden = false;
       message.textContent = result.count + " Straßenpfade bereit.";
     } catch (error) {
-      message.textContent = "Export fehlgeschlagen · " + error.message;
+      const reason = error?.message || String(error || "Unbekannter Fehler");
+      message.textContent = "Export fehlgeschlagen · " + reason;
     } finally {
       exportButton.disabled = false;
     }
@@ -697,6 +671,42 @@ function startMap() {
   updateDrawingOptions();
 }
 
+function sendToStreamlit(type, data) {
+  window.parent.postMessage({isStreamlitMessage: true, type, ...data}, "*");
+}
+
+let pendingRoads;
+let requestNumber = 0;
+function requestRoads(bounds) {
+  const id = Date.now() + "-" + (++requestNumber);
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      pendingRoads = undefined;
+      reject(new Error("Streamlit hat innerhalb von 55 Sekunden keine Antwort geliefert."));
+    }, 55000);
+    pendingRoads = {id, resolve, reject, timeout};
+    sendToStreamlit("streamlit:setComponentValue", {value: {id, bounds}, dataType: "json"});
+  });
+}
+
+window.addEventListener("message", event => {
+  if (event.source !== window.parent || event.data?.type !== "streamlit:render") return;
+  const result = event.data.args?.result;
+  if (!pendingRoads || result?.id !== pendingRoads.id) return;
+  const {resolve, reject, timeout} = pendingRoads;
+  pendingRoads = undefined;
+  clearTimeout(timeout);
+  if (result.error) reject(new Error(result.error));
+  else resolve(result.text);
+});
+
+sendToStreamlit("streamlit:componentReady", {apiVersion: 1});
+function resizeComponent() {
+  sendToStreamlit("streamlit:setFrameHeight", {height: document.body.scrollHeight + 8});
+}
+new ResizeObserver(resizeComponent).observe(document.body);
+resizeComponent();
+
 if (typeof L === "undefined") {
   status.textContent = "Die Kartenbibliothek konnte nicht geladen werden.";
 } else {
@@ -708,11 +718,80 @@ if (typeof L === "undefined") {
 """
 
 
+@st.cache_resource
+def map_component():
+    directory = TemporaryDirectory(prefix="plotter-stadtkarte-")
+    Path(directory.name, "index.html").write_text(KARTE, encoding="utf-8")
+    component = components.declare_component("plotter_map", path=directory.name)
+    return directory, component
+
+
+def road_sources(bounds):
+    if not isinstance(bounds, list) or len(bounds) != 4 or any(
+        type(value) not in (int, float) or not isfinite(value) for value in bounds
+    ):
+        raise ValueError("Ungültige Koordinaten für den Auswahlrahmen.")
+    south, west, north, east = bounds
+    if not (-85 <= south < north <= 85 and -180 <= west < east <= 180):
+        raise ValueError("Der Auswahlrahmen liegt außerhalb des unterstützten Kartenbereichs.")
+
+    query = (
+        '[out:json][timeout:12];way["highway"]["area"!="yes"]('
+        + ",".join(f"{value:.8f}" for value in bounds)
+        + ");out geom;"
+    )
+    params = urlencode({"data": query})
+    sources = []
+    if (north - south) * (east - west) <= 0.02:
+        bbox = urlencode({"bbox": f"{west:.8f},{south:.8f},{east:.8f},{north:.8f}"})
+        sources.append(("OpenStreetMap", f"https://api.openstreetmap.org/api/0.6/map?{bbox}"))
+    sources.extend([
+        ("Overpass", f"https://overpass-api.de/api/interpreter?{params}"),
+        ("Private.coffee", f"https://overpass.private.coffee/api/interpreter?{params}"),
+    ])
+    return sources
+
+
+def load_roads(bounds):
+    errors = []
+    for name, url in road_sources(bounds):
+        request = Request(url, headers={"User-Agent": "Stadtkarte-Stiftplotter/1.0"})
+        try:
+            with urlopen(request, timeout=14) as response:
+                raw = response.read(12_000_001)
+            if len(raw) > 12_000_000:
+                raise ValueError("Antwort zu groß. Bitte den Ausschnitt verkleinern.")
+            text = raw.decode("utf-8-sig")
+            if name == "OpenStreetMap":
+                if ElementTree.fromstring(text).tag != "osm":
+                    raise ValueError("Antwort ist keine OSM-Kartendatei.")
+            else:
+                data = json.loads(text)
+                if not isinstance(data, dict) or data.get("remark") or not isinstance(data.get("elements"), list):
+                    raise ValueError("Antwort enthält keine vollständigen Straßendaten.")
+            return text
+        except HTTPError as error:
+            errors.append(f"{name}: HTTP {error.code}")
+        except (URLError, TimeoutError, OSError, ValueError, ElementTree.ParseError) as error:
+            errors.append(f"{name}: {str(error) or type(error).__name__}")
+    raise RuntimeError(" · ".join(errors))
+
+
 def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
     st.title("Stadtkarte für den Stiftplotter")
     st.caption("Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.")
-    components.html(KARTE, height=720, scrolling=True)
+    _, component = map_component()
+    result = st.session_state.get("plotter_road_result")
+    event = component(result=result, key="plotter_map", default=None)
+    if not isinstance(event, dict) or not event.get("id") or (result and result["id"] == event["id"]):
+        return
+    try:
+        result = {"id": event["id"], "text": load_roads(event.get("bounds"))}
+    except (ValueError, RuntimeError) as error:
+        result = {"id": event["id"], "error": str(error)}
+    st.session_state.plotter_road_result = result
+    st.rerun()
 
 
 if __name__ == "__main__":
