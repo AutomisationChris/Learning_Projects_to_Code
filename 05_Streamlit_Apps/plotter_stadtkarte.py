@@ -42,6 +42,11 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #drawing label { display: flex; align-items: center; gap: 6px; }
 #drawing input[type="number"] { width: 70px; }
 #drawing p { margin: 0; font-size: 13px; }
+#drawing .hatch-row { display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+  margin: -2px 0 2px 22px; }
+#drawing .hatch-row label { flex-direction: column; align-items: stretch; gap: 2px;
+  font-weight: 400; font-size: 12px; }
+#drawing .hatch-row input[type="number"] { width: 100%; box-sizing: border-box; }
 
 #controls input, #controls select, #controls button {
   font: inherit; padding: 5px 7px; border: 1px solid #aeb8b1; border-radius: 5px;
@@ -111,12 +116,36 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     <h2>SVG-Ebenen</h2>
     <label><input id="layer-roads" type="checkbox" checked> Straßen und Wege</label>
     <label><input id="layer-buildings" type="checkbox"> Gebäude</label>
+    <div class="hatch-row">
+      <label for="hatch-spacing-buildings">Abstand (mm)
+        <input id="hatch-spacing-buildings" type="number" min="0.1" step="any" value="2">
+      </label>
+      <label for="hatch-angle-buildings">Winkel (°)
+        <input id="hatch-angle-buildings" type="number" step="any" value="45">
+      </label>
+    </div>
     <label><input id="layer-water" type="checkbox" checked> Wasser</label>
+    <div class="hatch-row">
+      <label for="hatch-spacing-water">Abstand (mm)
+        <input id="hatch-spacing-water" type="number" min="0.1" step="any" value="2">
+      </label>
+      <label for="hatch-angle-water">Winkel (°)
+        <input id="hatch-angle-water" type="number" step="any" value="45">
+      </label>
+    </div>
     <label><input id="layer-green" type="checkbox"> Grünflächen</label>
+    <div class="hatch-row">
+      <label for="hatch-spacing-green">Abstand (mm)
+        <input id="hatch-spacing-green" type="number" min="0.1" step="any" value="2">
+      </label>
+      <label for="hatch-angle-green">Winkel (°)
+        <input id="hatch-angle-green" type="number" step="any" value="45">
+      </label>
+    </div>
+    <small>Schraffur nur für Flächen. Straßen und Flussmittellinien bleiben Linien.</small>
     <button id="export-svg" type="button">SVG exportieren</button>
     <p id="export-status" role="status" aria-live="polite"></p>
     <a id="download-svg" download="stadtkarte.svg" hidden>SVG herunterladen</a>
-    <div id="layer-downloads" hidden></div>
     <details id="svg-source" hidden>
       <summary>SVG-Quelltext zum Kopieren</summary>
       <textarea id="svg-text" aria-label="SVG-Quelltext" rows="4" readonly></textarea>
@@ -486,27 +515,91 @@ function startMap() {
     return commands;
   }
 
+  function hatchPaths(rings, polygon, onPaper, spacing, degrees = 45) {
+    // Intersect parallel scan lines with all rings using the even-odd rule,
+    // so inner rings (courtyards, islands) stay free. The angle is measured
+    // in SVG coordinates (y points down): 0° = horizontal, 45° = the former
+    // diagonal from top left to bottom right.
+    const a = degrees * Math.PI / 180;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    const rotate = ([x, y]) => [x * cos + y * sin, -x * sin + y * cos];
+    const restore = (u, v) => [u * cos - v * sin, u * sin + v * cos];
+    const rows = rings.map(ring => ring.map(rotate));
+    const frameLimits = polygon.map(point => rotate(point)[1]);
+    let min = Infinity;
+    let max = -Infinity;
+    for (const ring of rows) {
+      for (const [, v] of ring) {
+        min = Math.min(min, v);
+        max = Math.max(max, v);
+      }
+    }
+    const first = Math.ceil(Math.max(min, Math.min(...frameLimits)) / spacing);
+    const last = Math.floor(Math.min(max, Math.max(...frameLimits)) / spacing);
+    const paths = [];
+    for (let row = first; row <= last; row++) {
+      const v = row * spacing;
+      const crossings = [];
+      for (const ring of rows) {
+        for (let i = 1; i < ring.length; i++) {
+          const [u1, v1] = ring[i - 1];
+          const [u2, v2] = ring[i];
+          if ((v1 > v) !== (v2 > v)) crossings.push(u1 + (u2 - u1) * (v - v1) / (v2 - v1));
+        }
+      }
+      crossings.sort((p, q) => p - q);
+      for (let i = 0; i + 1 < crossings.length; i += 2) {
+        const start = restore(crossings[i], v);
+        const end = restore(crossings[i + 1], v);
+        const segment = clipSegment(start, end, polygon);
+        if (!segment) continue;
+        const [from, to] = segment.map(onPaper);
+        if (from !== to) paths.push("M" + from + "L" + to);
+      }
+    }
+    return paths;
+  }
+
   function layersToSvg(layers, geometry) {
-    const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder} = geometry;
+    const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder, hatch} = geometry;
     let count = 0;
-    const groups = {};
-    const path = (d, color) => '<path d="' + d +
-      '" fill="none" stroke="' + color + '" stroke-width="0.2"/>';
-    const documentSvg = paths => '<svg xmlns="http://www.w3.org/2000/svg"' +
+    const groups = [];
+    const group = (id, label, color, paths) =>
+      '<g id="' + id + '" inkscape:groupmode="layer" inkscape:label="' + label + '">' +
+      paths.map(d => '<path d="' + d + '" fill="none" stroke="' + color +
+        '" stroke-width="0.2"/>').join("") + '</g>';
+
+    for (const [id, {lines, areas}] of Object.entries(layers)) {
+      const {color, label} = layerStyles[id];
+      const paths = lines.map(line => lineToPath(line.map(project), polygon, onPaper)).filter(Boolean);
+      for (const area of areas) {
+        const rings = area.map(ring => ring.map(project));
+        if (rings.some(ring => ring.some(point => !point))) continue;
+        for (const ring of rings) {
+          const outline = lineToPath(ring, polygon, onPaper);
+          if (outline) paths.push(outline);
+        }
+        const setting = hatch[id];
+        if (setting) {
+          paths.push(...hatchPaths(rings, polygon, onPaper, setting.spacing, setting.angle));
+        }
+      }
+      count += paths.length;
+      groups.push(group(id, label, color, paths));
+    }
+    if (!count) return null;
+    if (drawBorder) {
+      groups.push(group("border", "Umrandung", "#222222",
+        ["M" + polygon.map(onPaper).join("L") + "Z"]));
+    }
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"' +
+      ' xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"' +
       ' width="' + paperWidth + 'mm" height="' + paperHeight + 'mm" viewBox="0 0 ' +
       paperWidth + ' ' + paperHeight + '">' +
       '<!-- © OpenStreetMap contributors · https://www.openstreetmap.org/copyright -->' +
-      paths + '</svg>';
-    for (const [id, lines] of Object.entries(layers)) {
-      const {color} = layerStyles[id];
-      const paths = lines.map(line => lineToPath(line.map(project), polygon, onPaper)).filter(Boolean);
-      count += paths.length;
-      if (paths.length) groups[id] = paths.map(d => path(d, color)).join("");
-    }
-    if (!count) return null;
-    if (drawBorder) groups.border = path("M" + polygon.map(onPaper).join("L") + "Z", "#222222");
-    const files = Object.fromEntries(Object.entries(groups).map(([id, paths]) => [id, documentSvg(paths)]));
-    return {svg: documentSvg(Object.values(groups).join("")), files, count};
+      groups.join("") + '</svg>';
+    return {svg, count};
   }
 
   const layerFilters = {
@@ -519,20 +612,69 @@ function startMap() {
     ]
   };
 
-  function selectLayers(ways, selectedLayers) {
-    const layers = Object.fromEntries(selectedLayers.map(id => [id, []]));
-    for (const {tags, geometry} of ways) {
+  function tagsMatch(tags, id) {
+    return layerFilters[id].some(filter => filter.every(([key, value]) => {
+      if (value === undefined) return Object.hasOwn(tags, key);
+      if (value.startsWith("!")) {
+        return (key !== "building" || Object.hasOwn(tags, key)) &&
+          tags[key] !== value.slice(1);
+      }
+      return tags[key] === value;
+    }));
+  }
+
+  function samePoint(a, b) {
+    return a && b && a[0] === b[0] && a[1] === b[1];
+  }
+
+  function joinRings(segments) {
+    const remaining = segments.map(segment => segment.slice());
+    const rings = [];
+    while (remaining.length) {
+      const ring = remaining.pop();
+      while (!samePoint(ring[0], ring.at(-1))) {
+        const end = ring.at(-1);
+        const index = remaining.findIndex(line =>
+          samePoint(end, line[0]) || samePoint(end, line.at(-1)));
+        if (index < 0) return null;
+        const [next] = remaining.splice(index, 1);
+        if (!samePoint(end, next[0])) next.reverse();
+        ring.push(...next.slice(1));
+      }
+      if (ring.length < 4) return null;
+      rings.push(ring);
+    }
+    return rings;
+  }
+
+  function selectLayers(ways, relations, selectedLayers) {
+    const layers = Object.fromEntries(selectedLayers.map(id => [id, {lines: [], areas: []}]));
+    const assembledMembers = Object.fromEntries(selectedLayers.map(id => [id, new Set()]));
+    for (const {tags, members} of relations) {
+      if (tags?.type !== "multipolygon") continue;
+      const matching = selectedLayers.filter(id => id !== "roads" && tagsMatch(tags, id));
+      if (!matching.length || members.some(member => !member.geometry ||
+          member.geometry.length < 2 || member.geometry.some(point => !point))) continue;
+      const outer = joinRings(members.filter(member => member.role !== "inner").map(m => m.geometry));
+      const inner = joinRings(members.filter(member => member.role === "inner").map(m => m.geometry));
+      if (!outer?.length || !inner) continue;
+      for (const id of matching) {
+        layers[id].areas.push([...outer, ...inner]);
+        for (const member of members) assembledMembers[id].add(member.ref);
+      }
+    }
+    for (const {id: wayId, tags, geometry} of ways) {
       if (!tags || !Array.isArray(geometry) || geometry.length < 2) continue;
+      const closed = geometry.length >= 4 && geometry.every(Boolean) &&
+        samePoint(geometry[0], geometry.at(-1));
       for (const id of selectedLayers) {
-        const matches = layerFilters[id].some(filter => filter.every(([key, value]) => {
-          if (value === undefined) return Object.hasOwn(tags, key);
-          if (value.startsWith("!")) {
-            return (key !== "building" || Object.hasOwn(tags, key)) &&
-              tags[key] !== value.slice(1);
-          }
-          return tags[key] === value;
-        }));
-        if (matches) layers[id].push(geometry);
+        if (assembledMembers[id].has(wayId) || !tagsMatch(tags, id)) continue;
+        const area = closed && tags.area !== "no" &&
+          (id === "buildings" || id === "green" ||
+            (id === "water" && (tags.natural === "water" || tags.landuse === "reservoir" ||
+              tags.waterway === "riverbank" || tags.area === "yes")));
+        if (area) layers[id].areas.push([geometry]);
+        else layers[id].lines.push(geometry);
       }
     }
     return layers;
@@ -550,13 +692,23 @@ function startMap() {
           Number(node.getAttribute("lat")), Number(node.getAttribute("lon"))
         ]]
       ));
+      const readTags = element => Object.fromEntries(Array.from(element.querySelectorAll("tag"),
+        tag => [tag.getAttribute("k"), tag.getAttribute("v")]));
       const ways = Array.from(osm.querySelectorAll("way"), way => ({
-        tags: Object.fromEntries(Array.from(way.querySelectorAll("tag"),
-          tag => [tag.getAttribute("k"), tag.getAttribute("v")])),
+        id: way.getAttribute("id"),
+        tags: readTags(way),
         geometry: Array.from(way.querySelectorAll("nd[ref]"),
           ref => nodes.get(ref.getAttribute("ref")))
       }));
-      return selectLayers(ways, selectedLayers);
+      const byId = new Map(ways.map(way => [way.id, way.geometry]));
+      const relations = Array.from(osm.querySelectorAll("relation"), relation => ({
+        tags: readTags(relation),
+        members: Array.from(relation.querySelectorAll('member[type="way"]'), member => {
+          const ref = member.getAttribute("ref");
+          return {ref, role: member.getAttribute("role"), geometry: byId.get(ref)};
+        })
+      }));
+      return selectLayers(ways, relations, selectedLayers);
     }
     let data;
     try {
@@ -567,12 +719,19 @@ function startMap() {
     if (data?.remark || !Array.isArray(data?.elements)) {
       throw new Error("Overpass lieferte keine vollständigen Kartendaten.");
     }
+    const coordinates = geometry => geometry?.map(point => point ? [point.lat, point.lon] : null);
     const ways = data.elements.filter(way => way?.type === "way" &&
       Array.isArray(way.geometry)).map(way => ({
-        tags: way.tags,
-        geometry: way.geometry.map(point => point ? [point.lat, point.lon] : null)
+        id: way.id, tags: way.tags, geometry: coordinates(way.geometry)
       }));
-    return selectLayers(ways, selectedLayers);
+    const relations = data.elements.filter(item => item?.type === "relation" &&
+      Array.isArray(item.members)).map(item => ({
+        tags: item.tags,
+        members: item.members.filter(member => member.type === "way").map(member => ({
+          ref: member.ref, role: member.role, geometry: coordinates(member.geometry)
+        }))
+      }));
+    return selectLayers(ways, relations, selectedLayers);
   }
 
   function overpassQuery(bounds, selectedLayers) {
@@ -585,7 +744,9 @@ function startMap() {
         }
         return '["' + key + '"="' + value + '"]';
       }).join("");
-      return "way" + tags + "(" + bounds.join(",") + ");";
+      const bbox = "(" + bounds.join(",") + ");";
+      return "way" + tags + bbox +
+        (id === "roads" ? "" : 'relation["type"="multipolygon"]' + tags + bbox);
     }));
     return "[out:json][timeout:12];(" + selectors.join("") + ");out geom;";
   }
@@ -629,21 +790,15 @@ function startMap() {
   const svgSource = control("svg-source");
   const svgText = control("svg-text");
   const message = control("export-status");
-  const layerDownloads = control("layer-downloads");
-  let urls = [];
-  function svgUrl(svg) {
-    const url = URL.createObjectURL(new Blob([svg], {type: "image/svg+xml"}));
-    urls.push(url);
-    return url;
-  }
+  let downloadUrl;
   svgText.onclick = () => svgText.select();
   exportButton.onclick = async () => {
     downloadLink.hidden = true;
     svgSource.hidden = true;
-    layerDownloads.hidden = true;
-    layerDownloads.replaceChildren();
-    urls.forEach(url => URL.revokeObjectURL(url));
-    urls = [];
+    if (downloadUrl) {
+      URL.revokeObjectURL(downloadUrl);
+      downloadUrl = undefined;
+    }
     if (!selection) {
       message.textContent = "Warte, bis die Karte und der Auswahlrahmen geladen sind.";
       return;
@@ -659,6 +814,21 @@ function startMap() {
       message.textContent = "Der Export unterstützt derzeit Ausschnitte zwischen −180° und 180° Länge.";
       return;
     }
+    const hatch = {};
+    for (const id of hatchLayers.filter(id => selectedLayers.includes(id))) {
+      const spacingField = control("hatch-spacing-" + id);
+      const angleField = control("hatch-angle-" + id);
+      const label = layerStyles[id].label;
+      if (!Number.isFinite(spacingField.valueAsNumber) || !spacingField.checkValidity()) {
+        message.textContent = "Gib für " + label + " einen Schraffurabstand ab 0,1 mm ein.";
+        return;
+      }
+      if (!Number.isFinite(angleField.valueAsNumber)) {
+        message.textContent = "Gib für " + label + " einen Schraffurwinkel in Grad ein.";
+        return;
+      }
+      hatch[id] = {spacing: spacingField.valueAsNumber, angle: angleField.valueAsNumber};
+    }
     const directUrl = osmMapUrl(bounds);
     const {paperWidth, paperHeight, shape, rotation} = format;
     const polygon = shapePolygon(shape, selection.widthMm, selection.heightMm);
@@ -668,7 +838,7 @@ function startMap() {
     const sin = Math.sin(angle);
     const scale = worldScale;
     const geometry = {
-      paperWidth, paperHeight, polygon, drawBorder: control("draw-border").checked,
+      paperWidth, paperHeight, polygon, hatch, drawBorder: control("draw-border").checked,
       onPaper: ([x,y]) => (x + paperWidth / 2).toFixed(3) + " " + (y + paperHeight / 2).toFixed(3),
       project(coordinates) {
         if (!coordinates || !coordinates.every(Number.isFinite)) return null;
@@ -688,17 +858,8 @@ function startMap() {
         message.textContent = "Keine Linien für die gewählten Ebenen im Ausschnitt gefunden.";
         return;
       }
-      downloadLink.href = svgUrl(result.svg);
-      for (const [id, svg] of Object.entries(result.files)) {
-        const link = document.createElement("a");
-        link.href = svgUrl(svg);
-        link.download = "stadtkarte-" + id + ".svg";
-        link.textContent = (layerStyles[id]?.label || "Umrandung") + " · SVG";
-        const row = document.createElement("div");
-        row.append(link);
-        layerDownloads.append(row);
-      }
-      layerDownloads.hidden = false;
+      downloadUrl = URL.createObjectURL(new Blob([result.svg], {type: "image/svg+xml"}));
+      downloadLink.href = downloadUrl;
       downloadLink.hidden = false;
       svgText.value = result.svg;
       svgSource.hidden = false;
@@ -759,9 +920,11 @@ function startMap() {
   }
 
   const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation", "paper-margin"];
+  const hatchLayers = ["buildings", "water", "green"];
+  const hatchControls = hatchLayers.flatMap(id => ["hatch-spacing-" + id, "hatch-angle-" + id]);
   const drawingControls = ["draw-border", "clean-roads", "satellite-cover", "clear-bridges",
     ...Object.keys(layerStyles).map(id => "layer-" + id)];
-  const settingIds = [...formatControls, ...drawingControls];
+  const settingIds = [...formatControls, ...hatchControls, ...drawingControls];
 
   function updateDrawingOptions() {
     control("border-preview").setAttribute("visibility",
@@ -772,6 +935,16 @@ function startMap() {
   for (const id of formatControls) {
     if (typeof view.settings?.[id] === "string") control(id).value = view.settings[id];
     control(id).addEventListener("input", updateFormat);
+  }
+  // Stand 20 saved one shared spacing: use it as the start value of every layer.
+  const oldSpacing = view.settings?.["hatch-spacing"];
+  for (const id of hatchControls) {
+    const saved = view.settings?.[id];
+    if (typeof saved === "string") control(id).value = saved;
+    else if (id.startsWith("hatch-spacing-") && typeof oldSpacing === "string") {
+      control(id).value = oldSpacing;
+    }
+    control(id).addEventListener("input", saveView);
   }
   for (const id of drawingControls) {
     if (typeof view.settings?.[id] === "boolean") control(id).checked = view.settings[id];
@@ -806,7 +979,7 @@ def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
     st.title("Stadtkarte für den Stiftplotter")
     st.caption("Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.")
-    st.caption("App-Stand 18 · Kartenbasis v9")
+    st.caption("App-Stand 21 · Kartenbasis v9")
     components.html(KARTE, height=720, scrolling=True)
 
 
