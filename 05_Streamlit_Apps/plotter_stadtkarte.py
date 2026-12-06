@@ -108,8 +108,13 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     <label><input id="satellite-cover" type="checkbox"> Landnutzung aus Satellitendaten ergänzen</label>
     <label><input id="clear-bridges" type="checkbox" checked> Wasserschraffur an Brücken aussparen</label>
     <small>Der Testexport enthält Straßen. Die drei Aufbereitungsoptionen sind für spätere Ebenen und Bearbeitungsschritte vorgemerkt.</small>
-    <button id="export-svg" type="button">Straßen-SVG herunterladen</button>
-    <p id="export-status" role="status"></p>
+    <button id="export-svg" type="button">Straßen-SVG vorbereiten</button>
+    <p id="export-status" role="status" aria-live="polite"></p>
+    <a id="download-svg" download="stadtkarte-strassen.svg" hidden>SVG herunterladen</a>
+    <details id="svg-source" hidden>
+      <summary>SVG-Quelltext zum Kopieren</summary>
+      <textarea id="svg-text" aria-label="SVG-Quelltext" rows="4" readonly></textarea>
+    </details>
   </section>
 </aside>
 <div id="canvas">
@@ -482,9 +487,51 @@ function startMap() {
     return {svg, count: paths.length};
   }
 
+  async function loadRoads(query, report) {
+    const servers = ["https://overpass-api.de/api/interpreter",
+      "https://overpass.private.coffee/api/interpreter"];
+    const errors = [];
+    for (const [index, server] of servers.entries()) {
+      report("Lade Straßen · Server " + (index + 1) + " von " + servers.length + " …");
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        const response = await fetch(server + "?" + new URLSearchParams({data: query}), {
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const data = await response.json();
+        if (data.remark) throw new Error("Abfrage unvollständig");
+        if (!Array.isArray(data.elements)) throw new Error("Ungültige Serverantwort");
+        return data.elements;
+      } catch (error) {
+        errors.push(controller.signal.aborted ? "Zeitlimit" :
+          error instanceof TypeError ? "Netzwerkzugriff fehlgeschlagen" : error.message);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    throw new Error(errors.join(" / "));
+  }
+
   const exportButton = control("export-svg");
+  const downloadLink = control("download-svg");
+  const svgSource = control("svg-source");
+  const svgText = control("svg-text");
+  const message = control("export-status");
+  let downloadUrl;
+  svgText.onclick = () => svgText.select();
   exportButton.onclick = async () => {
-    const message = control("export-status");
+    downloadLink.hidden = true;
+    svgSource.hidden = true;
+    if (downloadUrl) {
+      URL.revokeObjectURL(downloadUrl);
+      downloadUrl = undefined;
+    }
+    if (!selection) {
+      message.textContent = "Warte, bis die Karte und der Auswahlrahmen geladen sind.";
+      return;
+    }
     const box = selection.bbox;
     const bounds = [box.getSouth(), box.getWest(), box.getNorth(), box.getEast()];
     if (bounds[1] < -180 || bounds[3] > 180) {
@@ -510,32 +557,21 @@ function startMap() {
       }
     };
     exportButton.disabled = true;
-    message.textContent = "Straßen werden von OpenStreetMap geladen …";
     try {
-      const query = '[out:json][timeout:25];way["highway"]["area"!="yes"](' +
+      const query = '[out:json][timeout:12];way["highway"]["area"!="yes"](' +
         bounds.join(",") + ');out geom;';
-      const response = await fetch("https://overpass-api.de/api/interpreter", {
-        method: "POST",
-        body: new URLSearchParams({data: query}),
-        signal: AbortSignal.timeout(35000)
-      });
-      if (!response.ok) throw new Error("Overpass antwortet mit HTTP " + response.status + ".");
-      const data = await response.json();
-      if (data.remark) throw new Error("Overpass konnte den Ausschnitt nicht vollständig laden.");
-      const result = roadsToSvg(data.elements, geometry);
+      const ways = await loadRoads(query, text => { message.textContent = text; });
+      const result = roadsToSvg(ways, geometry);
       if (!result) {
         message.textContent = "Keine Straßenlinien in diesem Ausschnitt gefunden.";
         return;
       }
-      const url = URL.createObjectURL(new Blob([result.svg], {type: "image/svg+xml"}));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "stadtkarte-strassen.svg";
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-      message.textContent = result.count + " Straßenpfade exportiert.";
+      downloadUrl = URL.createObjectURL(new Blob([result.svg], {type: "image/svg+xml"}));
+      downloadLink.href = downloadUrl;
+      downloadLink.hidden = false;
+      svgText.value = result.svg;
+      svgSource.hidden = false;
+      message.textContent = result.count + " Straßenpfade bereit.";
     } catch (error) {
       message.textContent = "Export fehlgeschlagen: " + error.message +
         " Bei Zeitüberschreitung hilft oft ein kleinerer Ausschnitt.";
