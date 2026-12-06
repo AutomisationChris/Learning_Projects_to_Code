@@ -42,9 +42,10 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #drawing label { display: flex; align-items: center; gap: 6px; }
 #drawing input[type="number"] { width: 70px; }
 #drawing p { margin: 0; font-size: 13px; }
-#pen-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-#pen-colors label { display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  font-weight: 500; }
+#pen-colors { display: grid; grid-template-columns: 1fr; gap: 4px; }
+#pen-colors .pen { display: grid; grid-template-columns: minmax(0, 1fr) 40px 62px; align-items: center; gap: 6px; }
+#pen-colors .pen span { font-weight: 500; overflow-wrap: anywhere; }
+#pen-colors .pen input[type="number"] { width: 100%; box-sizing: border-box; }
 #pen-colors input[type="color"] { width: 36px; height: 26px; padding: 1px; }
 #drawing fieldset.hatch { display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
   margin: 0; padding: 4px 6px 6px; border: 1px solid #c5cec8; border-radius: 5px; }
@@ -136,20 +137,10 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     <h2>Stiftfarben</h2>
     <label for="theme">Theme</label>
     <select id="theme"></select>
-    <div id="pen-colors">
-      <label>Straßen<input type="color" id="color-roads"></label>
-      <label>Gebäude<input type="color" id="color-buildings"></label>
-      <label>Wasser<input type="color" id="color-water"></label>
-      <label>Parks<input type="color" id="color-parks"></label>
-      <label>Wiesen<input type="color" id="color-meadows"></label>
-      <label>Wald<input type="color" id="color-forest"></label>
-      <label>Umrandung<input type="color" id="color-border"></label>
-      <label>Symbole Verkehr, Wasser<input type="color" id="color-sym-verkehr"></label>
-      <label>Symbole Kultur<input type="color" id="color-sym-kultur"></label>
-      <label>Symbole Freizeit<input type="color" id="color-sym-freizeit"></label>
-      <label>Symbole Gesundheit, Bildung<input type="color" id="color-sym-gesundheit"></label>
-    </div>
-    <small>Die Farbe steht als Linienfarbe in jeder Ebene der SVG, damit ein Plotterprogramm jeder Ebene einen Stift zuordnen kann.</small>
+    <div id="pen-colors"></div>
+    <label><input id="road-classes" type="checkbox" checked> Straßen nach Klasse einfärben</label>
+    <small>Je Stiftfarbe gibt es eine Strichstärke (mm). Sie wird als Linienbreite in die SVG geschrieben und geht in die Abstandsberechnung ein. Gleiche Farben sind ein Stift und nehmen die größte Angabe. Die Farbe steht als Linienfarbe in jeder Ebene, damit ein Plotterprogramm jeder Ebene einen Stift zuordnen kann.</small>
+    <label><input id="hatch-gap" type="checkbox"> Schraffurabstand als freien Zwischenraum rechnen (Strichstärke wird addiert)</label>
     <h2>Schraffur je Fläche</h2>
     <small>Winkel: Richtung der Linien auf dem Papier, im Uhrzeigersinn von der Waagerechten (45° = bisherige Diagonale).</small>
     <fieldset class="hatch" id="hatch-buildings"><legend>Gebäude</legend>
@@ -638,8 +629,36 @@ function startMap() {
     theme["sym-freizeit"] ??= theme.parks;
     theme["sym-gesundheit"] ??= theme.roads;
   }
-  const colorIds = ["roads", "buildings", "water", "parks", "meadows", "forest", "border",
-    "sym-verkehr", "sym-kultur", "sym-freizeit", "sym-gesundheit"];
+  const roadClasses = [
+    {id: "autobahn", label: "Autobahn, Schnellstraße", types: ["motorway", "motorway_link", "trunk", "trunk_link"]},
+    {id: "haupt", label: "Hauptstraße", types: ["primary", "primary_link"]},
+    {id: "land", label: "Landesstraße", types: ["secondary", "secondary_link"]},
+    {id: "neben", label: "Nebenstraße", types: ["tertiary", "tertiary_link", "unclassified"]},
+    {id: "wohn", label: "Wohnstraße, Zufahrt", types: ["residential", "living_street", "service", "road"]},
+    {id: "fuss", label: "Fuß- und Gehwege", types: ["footway", "pedestrian", "steps", "path", "corridor"]},
+    {id: "rad", label: "Radwege", types: ["cycleway"]},
+    {id: "feld", label: "Feld- und Waldwege", types: ["track", "bridleway"]}
+  ];
+  // Unknown highway values count as residential streets.
+  const roadClassOf = tags => (roadClasses.find(item => item.types.includes(tags?.highway)) ?? roadClasses[4]).id;
+  Object.assign(themes.osm, {"road-autobahn": "#d9576f", "road-haupt": "#e8963a", "road-land": "#c4a800",
+    "road-neben": "#6b625a", "road-wohn": "#8f8780", "road-fuss": "#c0605a", "road-rad": "#2f6fd0",
+    "road-feld": "#8a6a3a"});
+  for (const theme of Object.values(themes)) {
+    for (const item of roadClasses) theme["road-" + item.id] ??= theme.roads;
+  }
+  const colorSlots = [
+    ["roads", "Straßen (ohne Klassen)", 0.3], ["buildings", "Gebäude", 0.25], ["water", "Wasser", 0.25],
+    ["parks", "Parks", 0.25], ["meadows", "Wiesen", 0.25], ["forest", "Wald", 0.25],
+    ["border", "Umrandung", 0.4],
+    ["road-autobahn", "Straßen · Autobahn", 0.5], ["road-haupt", "Straßen · Hauptstraße", 0.4],
+    ["road-land", "Straßen · Landesstraße", 0.35], ["road-neben", "Straßen · Nebenstraße", 0.3],
+    ["road-wohn", "Straßen · Wohnstraße", 0.25], ["road-fuss", "Straßen · Fußwege", 0.2],
+    ["road-rad", "Straßen · Radwege", 0.2], ["road-feld", "Straßen · Feldwege", 0.2],
+    ["sym-verkehr", "Symbole Verkehr, Wasser", 0.25], ["sym-kultur", "Symbole Kultur", 0.25],
+    ["sym-freizeit", "Symbole Freizeit", 0.25], ["sym-gesundheit", "Symbole Gesundheit, Bildung", 0.25]
+  ];
+  const colorIds = colorSlots.map(([id]) => id);
 
   // ---- Symbols: drawn from a few strokes, in a unit square (-1…1, y down) ----
   const circle = (cx, cy, r, n = 20) => Array.from({length: n + 1}, (_, i) =>
@@ -876,7 +895,7 @@ function startMap() {
 
   // Place point symbols for nodes and for the centres of mapped areas and lines.
   function symbolPaths(pois, enabled, size, geometry) {
-    const {polygon, onPaper, project} = geometry;
+    const {polygon, onPaper, project, widths = {}} = geometry;
     const half = size / 2;
     const placed = Object.fromEntries(enabled.map(id => [id, []]));
     const result = {};
@@ -898,7 +917,7 @@ function startMap() {
       const symbol = symbolCatalog.find(item => enabled.includes(item.id) && matchFilters(tags, item.filters));
       if (!symbol) continue;
       if (symbol.minArea && area && area < size * 0.8) continue;
-      if (!symbolFits(at, half, polygon)) continue;
+      if (!symbolFits(at, half + (widths["sym-" + symbol.cat] ?? 0) / 2, polygon)) continue;
       // The same place is often mapped as a point and as an area.
       if (placed[symbol.id].some(other => Math.hypot(other[0] - at[0], other[1] - at[1]) < size * 1.6)) continue;
       placed[symbol.id].push(at);
@@ -911,7 +930,7 @@ function startMap() {
   }
 
   // Staggered grid of tree symbols inside an area; holes and the area's edge stay clear.
-  function forestSymbolPaths(rings, polygon, onPaper, tags, spacing, size) {
+  function forestSymbolPaths(rings, polygon, onPaper, tags, spacing, size, width = 0) {
     const kind = tags?.leaf_type === "broadleaved" || tags?.leaf_type === "needleleaved"
       ? tags.leaf_type : "mixed";
     const half = size / 2;
@@ -924,7 +943,7 @@ function startMap() {
     const maxY = Math.min(Math.max(...all.map(p => p[1])), Math.max(...frame.map(p => p[1])));
     const rowHeight = spacing * 0.866;
     const paths = [];
-    const clearance = half * 1.15;
+    const clearance = half * 1.15 + width / 2;
     for (let row = Math.ceil(minY / rowHeight); row * rowHeight <= maxY; row++) {
       const y = row * rowHeight;
       const shift = Math.abs(row % 2) * spacing / 2;
@@ -932,7 +951,7 @@ function startMap() {
         const point = [column * spacing + shift, y];
         let inside = false;
         for (const ring of rings) if (pointInPolygon(point, ring)) inside = !inside;
-        if (!inside || !symbolFits(point, half, frame)) continue;
+        if (!inside || !symbolFits(point, half + width / 2, frame)) continue;
         let near = false;
         for (const ring of rings) {
           for (let i = 1; i < ring.length && !near; i++) {
@@ -958,19 +977,21 @@ function startMap() {
   function layersToSvg(layers, geometry) {
     const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder, hatch,
       bridgeBlockers: blockers = [], colors = {}, forest = {mode: "hatch"},
-      symbols = {byCategory: {}, count: 0}} = geometry;
+      symbols = {byCategory: {}, count: 0}, widths = {}, roadClassesOn = false} = geometry;
     const stats = {cut: 0};
     let count = 0;
     const groups = [];
-    const group = (id, label, color, paths) =>
+    const group = (id, label, color, paths, width = 0.2) =>
       '<g id="' + id + '" inkscape:groupmode="layer" inkscape:label="' + label + '">' +
       paths.map(d => '<path d="' + d + '" fill="none" stroke="' + color +
-        '" stroke-width="0.2"/>').join("") + '</g>';
+        '" stroke-width="' + width + '"/>').join("") + '</g>';
 
     for (const [id, {lines, areas}] of Object.entries(layers)) {
       const {label} = layerStyles[id];
       const color = colors[id] || layerStyles[id].color;
-      const paths = lines.map(line => lineToPath(line.map(project), polygon, onPaper)).filter(Boolean);
+      const drawn = lines.map(line => ({d: lineToPath(line.map(project), polygon, onPaper), tags: line.tags}))
+        .filter(item => item.d);
+      const paths = drawn.map(item => item.d);
       for (const area of areas) {
         const rings = area.map(ring => ring.map(project));
         if (rings.some(ring => ring.some(point => !point))) continue;
@@ -979,7 +1000,7 @@ function startMap() {
           if (outline) paths.push(outline);
         }
         if (id === "forest" && forest.mode !== "hatch") {
-          paths.push(...forestSymbolPaths(rings, polygon, onPaper, area.tags, forest.spacing, forest.size));
+          paths.push(...forestSymbolPaths(rings, polygon, onPaper, area.tags, forest.spacing, forest.size, widths.forest));
         }
         // Only area layers carry hatching; roads and centre lines stay lines.
         const setting = id === "forest" && forest.mode === "symbols" ? undefined : hatch[id];
@@ -987,18 +1008,29 @@ function startMap() {
         if (setting) paths.push(...hatchPaths(rings, polygon, onPaper, setting.spacing,
           setting.angle, id === "water" ? blockers : [], stats));
       }
+      if (id === "roads" && roadClassesOn) {
+        // One pen per road class, each with its own colour and line width.
+        for (const item of roadClasses) {
+          const classPaths = drawn.filter(line => roadClassOf(line.tags) === item.id).map(line => line.d);
+          if (!classPaths.length) continue;
+          count += classPaths.length;
+          groups.push(group("roads-" + item.id, "Straßen · " + item.label,
+            colors["road-" + item.id] || color, classPaths, widths["road-" + item.id]));
+        }
+        continue;
+      }
       count += paths.length;
-      groups.push(group(id, label, color, paths));
+      groups.push(group(id, label, color, paths, widths[id]));
     }
     for (const [cat, paths] of Object.entries(symbols.byCategory)) {
       groups.push(group("symbols-" + cat, "Symbole · " + symbolCategories[cat],
-        colors["sym-" + cat] || "#222222", paths));
+        colors["sym-" + cat] || "#222222", paths, widths["sym-" + cat]));
     }
     count += symbols.count;
     if (!count) return null;
     if (drawBorder) {
       groups.push(group("border", "Umrandung", colors.border || "#222222",
-        ["M" + polygon.map(onPaper).join("L") + "Z"]));
+        ["M" + polygon.map(onPaper).join("L") + "Z"], widths.border));
     }
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"' +
       ' xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"' +
@@ -1102,7 +1134,7 @@ function startMap() {
           rings.tags = tags;
           layers[id].areas.push(rings);
         }
-        else layers[id].lines.push(geometry);
+        else layers[id].lines.push(Object.assign(geometry.slice(), {tags}));
       }
     }
     return layers;
@@ -1272,12 +1304,28 @@ function startMap() {
       message.textContent = "Gib eine Symbolgröße ab 1 mm ein.";
       return;
     }
+    // One line width per pen colour: equal colours are the same pen and take the largest value.
+    const rawPens = colorIds.map(id => ({id, color: control("color-" + id).value.toLowerCase(),
+      width: control("width-" + id).valueAsNumber}));
+    if (rawPens.some(pen => !(pen.width >= 0.05))) {
+      message.textContent = "Gib für jede Stiftfarbe eine Strichstärke ab 0,05 mm ein.";
+      return;
+    }
+    const widestByColor = {};
+    for (const pen of rawPens) widestByColor[pen.color] = Math.max(widestByColor[pen.color] ?? 0, pen.width);
+    const widths = Object.fromEntries(rawPens.map(pen => [pen.id, widestByColor[pen.color]]));
     const forest = {mode: control("forest-mode").value,
       spacing: control("forest-sym-spacing").valueAsNumber, size: control("forest-sym-size").valueAsNumber};
-    if (selectedLayers.includes("forest") && forest.mode !== "hatch" &&
-        !(forest.spacing >= 1.5 && forest.size >= 0.8)) {
-      message.textContent = "Wald: Symbolabstand ab 1,5 mm und Symbolgröße ab 0,8 mm eingeben.";
-      return;
+    if (selectedLayers.includes("forest") && forest.mode !== "hatch") {
+      if (!(forest.spacing >= 1.5 && forest.size >= 0.8)) {
+        message.textContent = "Wald: Symbolabstand ab 1,5 mm und Symbolgröße ab 0,8 mm eingeben.";
+        return;
+      }
+      if (forest.spacing < forest.size + widths.forest) {
+        message.textContent = "Wald: Der Symbolabstand muss mindestens Symbolgröße plus Strichstärke betragen (" +
+          decimals.format(forest.size + widths.forest) + " mm), sonst berühren sich die Bäume.";
+        return;
+      }
     }
     const box = selection.bbox;
     const bounds = [box.getSouth(), box.getWest(), box.getNorth(), box.getEast()];
@@ -1301,7 +1349,16 @@ function startMap() {
         message.textContent = "Gib für " + layerStyles[id].label + " einen Schraffurwinkel in Grad ein.";
         return;
       }
-      hatch[id] = {spacing, angle};
+      // Lines must not merge: the centre-to-centre pitch needs at least 1.2 line widths.
+      const gap = control("hatch-gap").checked;
+      const pitch = gap ? spacing + widths[id] : spacing;
+      if (pitch < widths[id] * 1.2) {
+        message.textContent = layerStyles[id].label + ": Der Schraffurabstand ist für die Strichstärke " +
+          decimals.format(widths[id]) + " mm zu klein (Linienmitte zu Linienmitte mindestens " +
+          decimals.format(widths[id] * 1.2) + " mm).";
+        return;
+      }
+      hatch[id] = {spacing: pitch, angle};
     }
     const directUrl = osmMapUrl(bounds);
     const {paperWidth, paperHeight, shape, rotation} = format;
@@ -1312,7 +1369,8 @@ function startMap() {
     const sin = Math.sin(angle);
     const scale = worldScale;
     const geometry = {
-      paperWidth, paperHeight, polygon, hatch, forest, drawBorder: control("draw-border").checked,
+      paperWidth, paperHeight, polygon, hatch, forest, widths, roadClassesOn: control("road-classes").checked,
+      drawBorder: control("draw-border").checked,
       colors: Object.fromEntries(colorIds.map(id => [id, control("color-" + id).value])),
       onPaper: ([x,y]) => (x + paperWidth / 2).toFixed(3) + " " + (y + paperHeight / 2).toFixed(3),
       project(coordinates) {
@@ -1413,8 +1471,9 @@ function startMap() {
     ...hatchControls, "forest-mode", "forest-sym-spacing", "forest-sym-size", "symbol-size"];
   const drawingControls = ["draw-border", "clean-roads", "satellite-cover", "clear-bridges",
     ...Object.keys(layerStyles).map(id => "layer-" + id), "layer-symbols",
-    ...symbolCatalog.map(item => "sym-" + item.id)];
-  const settingIds = [...formatControls, ...drawingControls, "theme", ...colorIds.map(id => "color-" + id)];
+    ...symbolCatalog.map(item => "sym-" + item.id), "road-classes", "hatch-gap"];
+  const settingIds = [...formatControls, ...drawingControls, "theme",
+    ...colorIds.map(id => "color-" + id), ...colorIds.map(id => "width-" + id)];
 
   function updateDrawingOptions() {
     control("border-preview").setAttribute("visibility",
@@ -1434,6 +1493,15 @@ function startMap() {
     else if (typeof green === "string") control(id).value = green;
     else if (typeof legacy === "string") control(id).value = legacy;
     control(id).addEventListener("input", updateFormat);
+  }
+  control("pen-colors").innerHTML = colorSlots.map(([id, label, width]) =>
+    '<div class="pen"><span>' + label + '</span><input type="color" id="color-' + id +
+    '" aria-label="Farbe ' + label + '"><input type="number" id="width-' + id +
+    '" min="0.05" step="0.05" value="' + width + '" aria-label="Strichstärke ' + label + ' in mm"></div>').join("");
+  for (const [id] of colorSlots) {
+    const savedWidth = view.settings?.["width-" + id];
+    if (typeof savedWidth === "string" && savedWidth !== "") control("width-" + id).value = savedWidth;
+    control("width-" + id).addEventListener("input", saveView);
   }
   // Theme list and colours. A saved theme restores its colours; colours edited by
   // hand are saved separately and shown as "Eigene".
@@ -1500,7 +1568,7 @@ def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
     st.title("Stadtkarte für den Stiftplotter")
     st.caption("Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.")
-    st.caption("App-Stand 25 · Kartenbasis v9")
+    st.caption("App-Stand 26 · Kartenbasis v9")
     components.html(KARTE, height=720, scrolling=True)
 
 
