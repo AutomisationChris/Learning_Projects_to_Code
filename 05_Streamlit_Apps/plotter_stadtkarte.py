@@ -42,8 +42,14 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #drawing label { display: flex; align-items: center; gap: 6px; }
 #drawing input[type="number"] { width: 70px; }
 #drawing p { margin: 0; font-size: 13px; }
+#drawing .layer-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+#drawing .layer-row label { flex: 1; }
+#drawing input[type="color"] { width: 40px; height: 26px; padding: 1px; cursor: pointer; }
+#drawing select { width: 100%; box-sizing: border-box; }
 #drawing .hatch-row { display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
   margin: -2px 0 2px 22px; }
+#drawing .hatch-row .hatch-type { grid-column: 1 / -1; }
+#drawing input:disabled { opacity: .5; }
 #drawing .hatch-row label { flex-direction: column; align-items: stretch; gap: 2px;
   font-weight: 400; font-size: 12px; }
 #drawing .hatch-row input[type="number"] { width: 100%; box-sizing: border-box; }
@@ -107,16 +113,40 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     <label for="paper-margin">Papierrand (mm)
       <input id="paper-margin" type="number" min="0" step="any" value="0">
     </label>
-    <label><input id="draw-border" type="checkbox"> Umrandung zeichnen</label>
+    <div class="layer-row">
+      <label><input id="draw-border" type="checkbox"> Umrandung zeichnen</label>
+      <input id="color-border" type="color" value="#222222" aria-label="Farbe Umrandung">
+    </div>
     <p id="drawing-area"></p>
-    <label><input id="clean-roads" type="checkbox" checked> Straßennetz vereinfachen</label>
-    <label><input id="satellite-cover" type="checkbox"> Landnutzung aus Satellitendaten ergänzen</label>
-    <label><input id="clear-bridges" type="checkbox" checked> Wasserschraffur an Brücken aussparen</label>
-    <small>Die drei Aufbereitungsoptionen sind für spätere Bearbeitungsschritte vorgemerkt.</small>
+    <label><input id="clean-roads" type="checkbox" checked disabled> Straßennetz vereinfachen (noch ohne Funktion)</label>
+    <label><input id="satellite-cover" type="checkbox" disabled> Landnutzung aus Satellitendaten ergänzen (noch ohne Funktion)</label>
+    <label><input id="clear-bridges" type="checkbox" checked disabled> Wasserschraffur an Brücken aussparen (noch ohne Funktion)</label>
+    <small>Diese drei Optionen sind deaktiviert: Sie sind für spätere Schritte vorgemerkt und wirken noch nicht auf die SVG.</small>
     <h2>SVG-Ebenen</h2>
-    <label><input id="layer-roads" type="checkbox" checked> Straßen und Wege</label>
-    <label><input id="layer-buildings" type="checkbox"> Gebäude</label>
+    <label for="palette">Farbschema</label>
+    <select id="palette">
+      <option value="standard" selected>Standard (vier Stifte)</option>
+      <option value="mono">Ein Stift (Schwarz)</option>
+      <option value="sepia">Sepia</option>
+      <option value="contrast">Kräftig (Rot, Blau, Grün, Schwarz)</option>
+      <option value="custom">Eigene Farben</option>
+    </select>
+    <div class="layer-row">
+      <label><input id="layer-roads" type="checkbox" checked> Straßen und Wege</label>
+      <input id="color-roads" type="color" value="#222222" aria-label="Farbe Straßen und Wege">
+    </div>
+    <div class="layer-row">
+      <label><input id="layer-buildings" type="checkbox"> Gebäude</label>
+      <input id="color-buildings" type="color" value="#8c5749" aria-label="Farbe Gebäude">
+    </div>
     <div class="hatch-row">
+      <label class="hatch-type" for="hatch-type-buildings">Schraffur
+        <select id="hatch-type-buildings">
+          <option value="lines" selected>Linien</option>
+          <option value="cross">Kreuzschraffur</option>
+          <option value="none">Keine (nur Kontur)</option>
+        </select>
+      </label>
       <label for="hatch-spacing-buildings">Abstand (mm)
         <input id="hatch-spacing-buildings" type="number" min="0.1" step="any" value="2">
       </label>
@@ -124,8 +154,18 @@ body { margin: 0; font-family: system-ui, sans-serif; }
         <input id="hatch-angle-buildings" type="number" step="any" value="45">
       </label>
     </div>
-    <label><input id="layer-water" type="checkbox" checked> Wasser</label>
+    <div class="layer-row">
+      <label><input id="layer-water" type="checkbox" checked> Wasser</label>
+      <input id="color-water" type="color" value="#256db0" aria-label="Farbe Wasser">
+    </div>
     <div class="hatch-row">
+      <label class="hatch-type" for="hatch-type-water">Schraffur
+        <select id="hatch-type-water">
+          <option value="lines" selected>Linien</option>
+          <option value="cross">Kreuzschraffur</option>
+          <option value="none">Keine (nur Kontur)</option>
+        </select>
+      </label>
       <label for="hatch-spacing-water">Abstand (mm)
         <input id="hatch-spacing-water" type="number" min="0.1" step="any" value="2">
       </label>
@@ -133,8 +173,18 @@ body { margin: 0; font-family: system-ui, sans-serif; }
         <input id="hatch-angle-water" type="number" step="any" value="45">
       </label>
     </div>
-    <label><input id="layer-green" type="checkbox"> Grünflächen</label>
+    <div class="layer-row">
+      <label><input id="layer-green" type="checkbox"> Grünflächen</label>
+      <input id="color-green" type="color" value="#477840" aria-label="Farbe Grünflächen">
+    </div>
     <div class="hatch-row">
+      <label class="hatch-type" for="hatch-type-green">Schraffur
+        <select id="hatch-type-green">
+          <option value="lines" selected>Linien</option>
+          <option value="cross">Kreuzschraffur</option>
+          <option value="none">Keine (nur Kontur)</option>
+        </select>
+      </label>
       <label for="hatch-spacing-green">Abstand (mm)
         <input id="hatch-spacing-green" type="number" min="0.1" step="any" value="2">
       </label>
@@ -142,7 +192,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
         <input id="hatch-angle-green" type="number" step="any" value="45">
       </label>
     </div>
-    <small>Schraffur nur für Flächen. Straßen und Flussmittellinien bleiben Linien.</small>
+    <small>Schraffur nur für Flächen. Straßen und Flussmittellinien bleiben Linien. Jede Ebene bekommt eine Strichfarbe, also einen Stift.</small>
     <button id="export-svg" type="button">SVG exportieren</button>
     <p id="export-status" role="status" aria-live="polite"></p>
     <a id="download-svg" download="stadtkarte.svg" hidden>SVG herunterladen</a>
@@ -562,7 +612,7 @@ function startMap() {
   }
 
   function layersToSvg(layers, geometry) {
-    const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder, hatch} = geometry;
+    const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder, hatch, colors = {}} = geometry;
     let count = 0;
     const groups = [];
     const group = (id, label, color, paths) =>
@@ -571,7 +621,8 @@ function startMap() {
         '" stroke-width="0.2"/>').join("") + '</g>';
 
     for (const [id, {lines, areas}] of Object.entries(layers)) {
-      const {color, label} = layerStyles[id];
+      const label = layerStyles[id].label;
+      const color = colors[id] ?? layerStyles[id].color;
       const paths = lines.map(line => lineToPath(line.map(project), polygon, onPaper)).filter(Boolean);
       for (const area of areas) {
         const rings = area.map(ring => ring.map(project));
@@ -581,8 +632,12 @@ function startMap() {
           if (outline) paths.push(outline);
         }
         const setting = hatch[id];
-        if (setting) {
+        const type = setting?.type ?? "lines";
+        if (setting && type !== "none") {
           paths.push(...hatchPaths(rings, polygon, onPaper, setting.spacing, setting.angle));
+          if (type === "cross") {
+            paths.push(...hatchPaths(rings, polygon, onPaper, setting.spacing, setting.angle + 90));
+          }
         }
       }
       count += paths.length;
@@ -590,7 +645,7 @@ function startMap() {
     }
     if (!count) return null;
     if (drawBorder) {
-      groups.push(group("border", "Umrandung", "#222222",
+      groups.push(group("border", "Umrandung", colors.border ?? "#222222",
         ["M" + polygon.map(onPaper).join("L") + "Z"]));
     }
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"' +
@@ -816,9 +871,14 @@ function startMap() {
     }
     const hatch = {};
     for (const id of hatchLayers.filter(id => selectedLayers.includes(id))) {
+      const type = control("hatch-type-" + id).value;
       const spacingField = control("hatch-spacing-" + id);
       const angleField = control("hatch-angle-" + id);
       const label = layerStyles[id].label;
+      if (type === "none") {
+        hatch[id] = {type};
+        continue;
+      }
       if (!Number.isFinite(spacingField.valueAsNumber) || !spacingField.checkValidity()) {
         message.textContent = "Gib für " + label + " einen Schraffurabstand ab 0,1 mm ein.";
         return;
@@ -827,8 +887,9 @@ function startMap() {
         message.textContent = "Gib für " + label + " einen Schraffurwinkel in Grad ein.";
         return;
       }
-      hatch[id] = {spacing: spacingField.valueAsNumber, angle: angleField.valueAsNumber};
+      hatch[id] = {type, spacing: spacingField.valueAsNumber, angle: angleField.valueAsNumber};
     }
+    const colors = Object.fromEntries(colorIds.map(id => [id, control("color-" + id).value]));
     const directUrl = osmMapUrl(bounds);
     const {paperWidth, paperHeight, shape, rotation} = format;
     const polygon = shapePolygon(shape, selection.widthMm, selection.heightMm);
@@ -838,7 +899,7 @@ function startMap() {
     const sin = Math.sin(angle);
     const scale = worldScale;
     const geometry = {
-      paperWidth, paperHeight, polygon, hatch, drawBorder: control("draw-border").checked,
+      paperWidth, paperHeight, polygon, hatch, colors, drawBorder: control("draw-border").checked,
       onPaper: ([x,y]) => (x + paperWidth / 2).toFixed(3) + " " + (y + paperHeight / 2).toFixed(3),
       project(coordinates) {
         if (!coordinates || !coordinates.every(Number.isFinite)) return null;
@@ -921,10 +982,27 @@ function startMap() {
 
   const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation", "paper-margin"];
   const hatchLayers = ["buildings", "water", "green"];
-  const hatchControls = hatchLayers.flatMap(id => ["hatch-spacing-" + id, "hatch-angle-" + id]);
+  const hatchControls = hatchLayers.flatMap(id =>
+    ["hatch-type-" + id, "hatch-spacing-" + id, "hatch-angle-" + id]);
+  const colorIds = [...Object.keys(layerStyles), "border"];
+  const colorControls = ["palette", ...colorIds.map(id => "color-" + id)];
+  const palettes = {
+    standard: {roads: "#222222", buildings: "#8c5749", water: "#256db0", green: "#477840", border: "#222222"},
+    mono: {roads: "#111111", buildings: "#111111", water: "#111111", green: "#111111", border: "#111111"},
+    sepia: {roads: "#3b2a1e", buildings: "#7a4a2b", water: "#4f7185", green: "#7d7a3a", border: "#3b2a1e"},
+    contrast: {roads: "#000000", buildings: "#d62828", water: "#0057b8", green: "#1f9d3a", border: "#000000"}
+  };
   const drawingControls = ["draw-border", "clean-roads", "satellite-cover", "clear-bridges",
     ...Object.keys(layerStyles).map(id => "layer-" + id)];
-  const settingIds = [...formatControls, ...hatchControls, ...drawingControls];
+  const settingIds = [...formatControls, ...hatchControls, ...colorControls, ...drawingControls];
+
+  function syncHatchFields() {
+    for (const id of hatchLayers) {
+      const none = control("hatch-type-" + id).value === "none";
+      control("hatch-spacing-" + id).disabled = none;
+      control("hatch-angle-" + id).disabled = none;
+    }
+  }
 
   function updateDrawingOptions() {
     control("border-preview").setAttribute("visibility",
@@ -944,7 +1022,22 @@ function startMap() {
     else if (id.startsWith("hatch-spacing-") && typeof oldSpacing === "string") {
       control(id).value = oldSpacing;
     }
-    control(id).addEventListener("input", saveView);
+    control(id).addEventListener("input", () => { syncHatchFields(); saveView(); });
+  }
+  for (const id of colorControls) {
+    const saved = view.settings?.[id];
+    if (typeof saved === "string") control(id).value = saved;
+  }
+  control("palette").addEventListener("input", () => {
+    const palette = palettes[control("palette").value];
+    if (palette) for (const id of colorIds) control("color-" + id).value = palette[id];
+    saveView();
+  });
+  for (const id of colorIds) {
+    control("color-" + id).addEventListener("input", () => {
+      control("palette").value = "custom";
+      saveView();
+    });
   }
   for (const id of drawingControls) {
     if (typeof view.settings?.[id] === "boolean") control(id).checked = view.settings[id];
@@ -960,6 +1053,7 @@ function startMap() {
     map.invalidateSize({ pan: false });
     updateFrame();
   }).observe(document.getElementById("map"));
+  syncHatchFields();
   updateFormat();
   updateDrawingOptions();
 }
@@ -979,7 +1073,7 @@ def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
     st.title("Stadtkarte für den Stiftplotter")
     st.caption("Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.")
-    st.caption("App-Stand 21 · Kartenbasis v9")
+    st.caption("App-Stand 22 · Kartenbasis v9")
     components.html(KARTE, height=720, scrolling=True)
 
 
