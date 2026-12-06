@@ -24,10 +24,12 @@ KARTE = """
 <meta charset="utf-8">
 <link rel="stylesheet" href="leaflet.css">
 <style>
-body { margin: 0; font-family: system-ui, sans-serif; }
+body { margin: 0; font-family: system-ui, sans-serif; color: #17241d; }
+#controls { color-scheme: light; background: #f7faf8; border: 1px solid #d5ded8;
+  border-radius: 6px; box-sizing: border-box; }
 #workspace { display: grid; grid-template-columns: minmax(185px, 250px) minmax(0, 1fr);
   gap: 14px; align-items: start; }
-#canvas { position: relative; height: 660px; overflow: hidden; }
+#canvas { position: relative; height: 660px; overflow: hidden; isolation: isolate; background: #e8eee8; }
 #controls { max-height: 660px; overflow-y: auto; }
 @media (max-width: 550px) {
   #workspace { grid-template-columns: 1fr; }
@@ -40,7 +42,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #drag-center { cursor: move; }
 #drag-size { cursor: nwse-resize; }
 
-#map { position: absolute; inset: 0; background: #e8eee8; }
+#map { position: absolute; inset: 0; z-index: 0; background: #e8eee8; }
 #controls { display: flex; flex-direction: column; gap: 7px; padding: 0 4px; }
 #controls label { font-size: 13px; font-weight: 600; }
 #controls h2 { font-size: 17px; margin: 5px 0 0; }
@@ -61,6 +63,8 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #notice { font-size: 13px; margin: 0; }
 #frame { position: absolute; inset: 0; width: 100%; height: 100%;
   pointer-events: none; z-index: 450; }
+#tile-notice { position: absolute; left: 55px; top: 10px; z-index: 500;
+  color: #17241d; background: #fff; padding: 6px 9px; border-radius: 5px; pointer-events: none; }
 #status {
   position: absolute; left: 12px; bottom: 28px; z-index: 500;
   background: #fff; color: #17241d; padding: 7px 10px; border-radius: 6px;
@@ -145,6 +149,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 </svg>
 <button type="button" class="handle" id="drag-center" aria-label="Rahmen verschieben" title="Rahmen verschieben">✥</button>
 <button type="button" class="handle" id="drag-size" aria-label="Rahmen vergrößern oder verkleinern" title="Rahmen vergrößern oder verkleinern">↘</button>
+<div id="tile-notice" role="status" hidden></div>
 <div id="status">Karte wird geladen …</div>
 </div>
 </div>
@@ -168,11 +173,38 @@ function startMap() {
   }
 
   const map = L.map("map", { zoomSnap: 0, zoomDelta: 0.5 }).setView(view.center, view.zoom);
-  const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-  }).addTo(map);
-  let tileError = false;
+  const osmCredit = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+  const tileNotice = control("tile-notice");
+  function addBasemap(fallback = false) {
+    const url = fallback ? "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png" :
+      "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+    const layer = L.tileLayer(url, {
+      maxZoom: 19,
+      attribution: fallback ? osmCredit + ' &copy; <a href="https://carto.com/attributions">CARTO</a>' : osmCredit
+    });
+    let failed = false;
+    let loaded = false;
+    layer.on("loading", () => { failed = false; loaded = false; });
+    layer.on("tileload", () => { loaded = true; });
+    layer.on("tileerror", () => { failed = true; });
+    layer.on("load", () => {
+      if (failed && !loaded && !fallback && !layer.getContainer()?.querySelector(".leaflet-tile-loaded")) {
+        // Let Leaflet finish its current tile callback before removing the layer.
+        setTimeout(() => {
+          if (!map.hasLayer(layer)) return;
+          layer.remove();
+          tileNotice.textContent = "Ersatzkarte wird geladen …";
+          tileNotice.hidden = false;
+          addBasemap(true);
+        }, 0);
+      } else {
+        tileNotice.hidden = !failed;
+        if (failed) tileNotice.textContent = "Kartenhintergrund teilweise oder vollständig nicht erreichbar.";
+      }
+    });
+    layer.addTo(map);
+  }
+  addBasemap();
   let selection;
   // Position and scale in Leaflet's zoom-0 projection. Zooming the map
   // changes their screen position only.
@@ -281,8 +313,7 @@ function startMap() {
     place(sizeHandle, gripX, gripY);
     selection = {bbox, ratio, widthMm, heightMm};
     const diameter = format.shape === "Kreis" ? " · Ø " + meters.format(groundWidth) + " m" : "";
-    status.textContent = tileError ? "Kartenkacheln konnten nicht vollständig geladen werden." :
-      meters.format(groundWidth) + " × " + meters.format(groundHeight) + " m" + diameter +
+    status.textContent = meters.format(groundWidth) + " × " + meters.format(groundHeight) + " m" + diameter +
       " · ca. " + decimals.format(area) + " km² · " + coord.lat.toFixed(5) + ", " +
       coord.lng.toFixed(5) + " · 1:" + meters.format(ratio) + " · " +
       decimals.format(1000 / ratio) + " mm/m";
@@ -661,8 +692,6 @@ function startMap() {
   }
   bindHandle(centerHandle, false);
   bindHandle(sizeHandle, true);
-  tiles.on("loading", () => { tileError = false; });
-  tiles.on("tileerror", () => { tileError = true; updateFrame(); });
   map.on("move zoom", updateFrame);
   map.on("moveend zoomend", saveView);
   new ResizeObserver(() => {
