@@ -42,17 +42,18 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #drawing label { display: flex; align-items: center; gap: 6px; }
 #drawing input[type="number"] { width: 70px; }
 #drawing p { margin: 0; font-size: 13px; }
-#drawing .layer-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-#drawing .layer-row label { flex: 1; }
-#drawing input[type="color"] { width: 40px; height: 26px; padding: 1px; cursor: pointer; }
-#drawing select { width: 100%; box-sizing: border-box; }
-#drawing .hatch-row { display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
-  margin: -2px 0 2px 22px; }
-#drawing .hatch-row .hatch-type { grid-column: 1 / -1; }
-#drawing input:disabled { opacity: .5; }
-#drawing .hatch-row label { flex-direction: column; align-items: stretch; gap: 2px;
-  font-weight: 400; font-size: 12px; }
-#drawing .hatch-row input[type="number"] { width: 100%; box-sizing: border-box; }
+#pen-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+#pen-colors label { display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  font-weight: 500; }
+#pen-colors input[type="color"] { width: 36px; height: 26px; padding: 1px; }
+#drawing fieldset.hatch { display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+  margin: 0; padding: 4px 6px 6px; border: 1px solid #c5cec8; border-radius: 5px; }
+#drawing fieldset.hatch legend { font-size: 13px; font-weight: 600; padding: 0 4px; }
+#drawing fieldset.hatch label { display: grid; gap: 2px; font-weight: 500; }
+#symbol-list details { margin: 2px 0; }
+#symbol-list summary { font-size: 13px; font-weight: 600; cursor: pointer; }
+#symbol-list label { font-weight: 500; }
+#drawing fieldset.hatch input[type="number"] { width: 100%; box-sizing: border-box; }
 
 #controls input, #controls select, #controls button {
   font: inherit; padding: 5px 7px; border: 1px solid #aeb8b1; border-radius: 5px;
@@ -113,86 +114,81 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     <label for="paper-margin">Papierrand (mm)
       <input id="paper-margin" type="number" min="0" step="any" value="0">
     </label>
-    <div class="layer-row">
-      <label><input id="draw-border" type="checkbox"> Umrandung zeichnen</label>
-      <input id="color-border" type="color" value="#222222" aria-label="Farbe Umrandung">
-    </div>
+    <label><input id="draw-border" type="checkbox"> Umrandung zeichnen</label>
     <p id="drawing-area"></p>
-    <label><input id="clean-roads" type="checkbox" checked disabled> Straßennetz vereinfachen (noch ohne Funktion)</label>
-    <label><input id="satellite-cover" type="checkbox" disabled> Landnutzung aus Satellitendaten ergänzen (noch ohne Funktion)</label>
-    <label><input id="clear-bridges" type="checkbox" checked disabled> Wasserschraffur an Brücken aussparen (noch ohne Funktion)</label>
-    <small>Diese drei Optionen sind deaktiviert: Sie sind für spätere Schritte vorgemerkt und wirken noch nicht auf die SVG.</small>
+    <label><input id="clean-roads" type="checkbox" checked> Straßennetz vereinfachen</label>
+    <label><input id="satellite-cover" type="checkbox"> Landnutzung aus Satellitendaten ergänzen</label>
+    <label><input id="clear-bridges" type="checkbox" checked> Wasserschraffur an Brücken aussparen</label>
+    <small>„Straßennetz vereinfachen“ und „Landnutzung aus Satellitendaten“ sind für spätere Schritte vorgemerkt. Die Brückenoption wirkt auf die Wasserschraffur.</small>
     <h2>SVG-Ebenen</h2>
-    <label for="palette">Farbschema</label>
-    <select id="palette">
-      <option value="standard" selected>Standard (vier Stifte)</option>
-      <option value="mono">Ein Stift (Schwarz)</option>
-      <option value="sepia">Sepia</option>
-      <option value="contrast">Kräftig (Rot, Blau, Grün, Schwarz)</option>
-      <option value="custom">Eigene Farben</option>
-    </select>
-    <div class="layer-row">
-      <label><input id="layer-roads" type="checkbox" checked> Straßen und Wege</label>
-      <input id="color-roads" type="color" value="#222222" aria-label="Farbe Straßen und Wege">
+    <label><input id="layer-roads" type="checkbox" checked> Straßen und Wege</label>
+    <label><input id="layer-buildings" type="checkbox"> Gebäude</label>
+    <label><input id="layer-water" type="checkbox" checked> Wasser</label>
+    <label><input id="layer-parks" type="checkbox"> Parks und Gärten</label>
+    <label><input id="layer-meadows" type="checkbox"> Wiesen und Freiflächen</label>
+    <label><input id="layer-forest" type="checkbox"> Wald</label>
+    <label><input id="layer-symbols" type="checkbox" checked> Symbole (Kirchen, Bahnhöfe …)</label>
+    <h2>Symbole</h2>
+    <label for="symbol-size">Symbolgröße (mm)
+      <input id="symbol-size" type="number" min="1" step="any" value="3.5"></label>
+    <small>Symbole bleiben auf dem Papier aufrecht, auch bei gedrehter Karte. Gleiche Symbole nähern sich nicht näher als das 1,6-fache der Größe.</small>
+    <div id="symbol-list"></div>
+    <h2>Stiftfarben</h2>
+    <label for="theme">Theme</label>
+    <select id="theme"></select>
+    <div id="pen-colors">
+      <label>Straßen<input type="color" id="color-roads"></label>
+      <label>Gebäude<input type="color" id="color-buildings"></label>
+      <label>Wasser<input type="color" id="color-water"></label>
+      <label>Parks<input type="color" id="color-parks"></label>
+      <label>Wiesen<input type="color" id="color-meadows"></label>
+      <label>Wald<input type="color" id="color-forest"></label>
+      <label>Umrandung<input type="color" id="color-border"></label>
+      <label>Symbole Verkehr, Wasser<input type="color" id="color-sym-verkehr"></label>
+      <label>Symbole Kultur<input type="color" id="color-sym-kultur"></label>
+      <label>Symbole Freizeit<input type="color" id="color-sym-freizeit"></label>
+      <label>Symbole Gesundheit, Bildung<input type="color" id="color-sym-gesundheit"></label>
     </div>
-    <div class="layer-row">
-      <label><input id="layer-buildings" type="checkbox"> Gebäude</label>
-      <input id="color-buildings" type="color" value="#8c5749" aria-label="Farbe Gebäude">
-    </div>
-    <div class="hatch-row">
-      <label class="hatch-type" for="hatch-type-buildings">Schraffur
-        <select id="hatch-type-buildings">
-          <option value="lines" selected>Linien</option>
-          <option value="cross">Kreuzschraffur</option>
-          <option value="none">Keine (nur Kontur)</option>
-        </select>
-      </label>
+    <small>Die Farbe steht als Linienfarbe in jeder Ebene der SVG, damit ein Plotterprogramm jeder Ebene einen Stift zuordnen kann.</small>
+    <h2>Schraffur je Fläche</h2>
+    <small>Winkel: Richtung der Linien auf dem Papier, im Uhrzeigersinn von der Waagerechten (45° = bisherige Diagonale).</small>
+    <fieldset class="hatch" id="hatch-buildings"><legend>Gebäude</legend>
       <label for="hatch-spacing-buildings">Abstand (mm)
-        <input id="hatch-spacing-buildings" type="number" min="0.1" step="any" value="2">
-      </label>
+        <input id="hatch-spacing-buildings" type="number" min="0.1" step="any" value="2"></label>
       <label for="hatch-angle-buildings">Winkel (°)
-        <input id="hatch-angle-buildings" type="number" step="any" value="45">
-      </label>
-    </div>
-    <div class="layer-row">
-      <label><input id="layer-water" type="checkbox" checked> Wasser</label>
-      <input id="color-water" type="color" value="#256db0" aria-label="Farbe Wasser">
-    </div>
-    <div class="hatch-row">
-      <label class="hatch-type" for="hatch-type-water">Schraffur
-        <select id="hatch-type-water">
-          <option value="lines" selected>Linien</option>
-          <option value="cross">Kreuzschraffur</option>
-          <option value="none">Keine (nur Kontur)</option>
-        </select>
-      </label>
+        <input id="hatch-angle-buildings" type="number" step="any" value="45"></label>
+    </fieldset>
+    <fieldset class="hatch" id="hatch-water"><legend>Wasser</legend>
       <label for="hatch-spacing-water">Abstand (mm)
-        <input id="hatch-spacing-water" type="number" min="0.1" step="any" value="2">
-      </label>
+        <input id="hatch-spacing-water" type="number" min="0.1" step="any" value="2"></label>
       <label for="hatch-angle-water">Winkel (°)
-        <input id="hatch-angle-water" type="number" step="any" value="45">
-      </label>
-    </div>
-    <div class="layer-row">
-      <label><input id="layer-green" type="checkbox"> Grünflächen</label>
-      <input id="color-green" type="color" value="#477840" aria-label="Farbe Grünflächen">
-    </div>
-    <div class="hatch-row">
-      <label class="hatch-type" for="hatch-type-green">Schraffur
-        <select id="hatch-type-green">
-          <option value="lines" selected>Linien</option>
-          <option value="cross">Kreuzschraffur</option>
-          <option value="none">Keine (nur Kontur)</option>
-        </select>
-      </label>
-      <label for="hatch-spacing-green">Abstand (mm)
-        <input id="hatch-spacing-green" type="number" min="0.1" step="any" value="2">
-      </label>
-      <label for="hatch-angle-green">Winkel (°)
-        <input id="hatch-angle-green" type="number" step="any" value="45">
-      </label>
-    </div>
-    <small>Schraffur nur für Flächen. Straßen und Flussmittellinien bleiben Linien. Jede Ebene bekommt eine Strichfarbe, also einen Stift.</small>
+        <input id="hatch-angle-water" type="number" step="any" value="45"></label>
+    </fieldset>
+    <fieldset class="hatch" id="hatch-parks"><legend>Parks und Gärten</legend>
+      <label for="hatch-spacing-parks">Abstand (mm)
+        <input id="hatch-spacing-parks" type="number" min="0.1" step="any" value="2"></label>
+      <label for="hatch-angle-parks">Winkel (°)
+        <input id="hatch-angle-parks" type="number" step="any" value="45"></label>
+    </fieldset>
+    <fieldset class="hatch" id="hatch-meadows"><legend>Wiesen und Freiflächen</legend>
+      <label for="hatch-spacing-meadows">Abstand (mm)
+        <input id="hatch-spacing-meadows" type="number" min="0.1" step="any" value="2"></label>
+      <label for="hatch-angle-meadows">Winkel (°)
+        <input id="hatch-angle-meadows" type="number" step="any" value="45"></label>
+    </fieldset>
+    <fieldset class="hatch" id="hatch-forest"><legend>Wald</legend>
+      <label for="forest-mode" style="grid-column: 1 / -1">Darstellung
+        <select id="forest-mode"><option value="symbols">Baumsymbole</option>
+          <option value="hatch">Schraffur</option><option value="both">Symbole und Schraffur</option></select></label>
+      <label for="forest-sym-spacing">Symbolabstand (mm)
+        <input id="forest-sym-spacing" type="number" min="1.5" step="any" value="7"></label>
+      <label for="forest-sym-size">Symbolgröße (mm)
+        <input id="forest-sym-size" type="number" min="0.8" step="any" value="2.4"></label>
+      <label for="hatch-spacing-forest">Abstand (mm)
+        <input id="hatch-spacing-forest" type="number" min="0.1" step="any" value="2"></label>
+      <label for="hatch-angle-forest">Winkel (°)
+        <input id="hatch-angle-forest" type="number" step="any" value="45"></label>
+    </fieldset>
     <button id="export-svg" type="button">SVG exportieren</button>
     <p id="export-status" role="status" aria-live="polite"></p>
     <a id="download-svg" download="stadtkarte.svg" hidden>SVG herunterladen</a>
@@ -513,7 +509,9 @@ function startMap() {
   }
 
   // Clip actual line segments, since plotter software may ignore SVG masks.
-  function clipSegment(a, b, polygon) {
+  // clipRange returns the part of a-b inside a convex polygon (counter-clockwise
+  // in the sense of the frame polygons) as parameters [enter, leave] along a-b.
+  function clipRange(a, b, polygon) {
     let enter = 0;
     let leave = 1;
     const dx = b[0] - a[0];
@@ -534,15 +532,228 @@ function startMap() {
       else leave = Math.min(leave, t);
       if (leave - enter <= 1e-10) return null;
     }
-    return [[a[0] + enter * dx, a[1] + enter * dy],
-      [a[0] + leave * dx, a[1] + leave * dy]];
+    return [enter, leave];
   }
+
+  function clipSegment(a, b, polygon) {
+    const range = clipRange(a, b, polygon);
+    if (!range) return null;
+    const [enter, leave] = range;
+    return [[a[0] + enter * (b[0] - a[0]), a[1] + enter * (b[1] - a[1])],
+      [a[0] + leave * (b[0] - a[0]), a[1] + leave * (b[1] - a[1])]];
+  }
+
+  // Remove the parts of a-b that lie inside any blocker polygon (bridge decks).
+  function subtractBlockers(a, b, blockers) {
+    const cuts = [];
+    for (const polygon of blockers) {
+      const range = clipRange(a, b, polygon);
+      if (range) cuts.push(range);
+    }
+    if (!cuts.length) return {pieces: [[a, b]], cut: false};
+    cuts.sort((x, y) => x[0] - y[0]);
+    const at = t => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+    const pieces = [];
+    let from = 0;
+    for (const [enter, leave] of cuts) {
+      if (enter > from) pieces.push([at(from), at(enter)]);
+      from = Math.max(from, leave);
+    }
+    if (from < 1) pieces.push([at(from), b]);
+    return {pieces, cut: true};
+  }
+
+  function bridgeWidth(tags) {
+    const given = Number.parseFloat(String(tags.width).replace(",", "."));
+    if (given > 0 && given < 100) return given;
+    const byType = {motorway: 12, trunk: 12, primary: 9, secondary: 8, tertiary: 7,
+      residential: 7, unclassified: 7, living_street: 6, service: 4, track: 3,
+      footway: 3, path: 3, cycleway: 3, pedestrian: 4, steps: 2,
+      rail: 5, light_rail: 5, tram: 4, subway: 5, narrow_gauge: 4};
+    return byType[tags.highway || tags.railway] ?? 6;
+  }
+
+  // One rectangle per bridge segment, as wide as the deck and extended by half
+  // a deck width at both ends so bends leave no gaps. Same winding as the frame.
+  function bridgeBlockers(bridges, project, mmPerMeter) {
+    const blockers = [];
+    for (const {tags, geometry} of bridges) {
+      const points = geometry.map(point => project(point));
+      if (points.some(point => !point)) continue;
+      const half = Math.max(0.3, bridgeWidth(tags) / 2 * mmPerMeter);
+      for (let i = 1; i < points.length; i++) {
+        const [ax, ay] = points[i - 1];
+        const [bx, by] = points[i];
+        const length = Math.hypot(bx - ax, by - ay);
+        if (length < 1e-9) continue;
+        const ux = (bx - ax) / length;
+        const uy = (by - ay) / length;
+        const nx = -uy;
+        const ny = ux;
+        const p = [ax - ux * half, ay - uy * half];
+        const q = [bx + ux * half, by + uy * half];
+        const quad = [[p[0] + nx * half, p[1] + ny * half], [q[0] + nx * half, q[1] + ny * half],
+          [q[0] - nx * half, q[1] - ny * half], [p[0] - nx * half, p[1] - ny * half]];
+        const area = quad.reduce((sum, [x, y], k) => {
+          const [x2, y2] = quad[(k + 1) % quad.length];
+          return sum + x * y2 - x2 * y;
+        }, 0);
+        blockers.push(area < 0 ? quad.reverse() : quad);
+      }
+    }
+    return blockers;
+  }
+
+  // Pen colours per layer. "Standard" is the palette used before themes existed.
+  const themes = {
+    // Pen colours derived from the hues of the standard OpenStreetMap map, darkened
+    // so they read as lines on white paper: orange houses, green parks, blue water.
+    osm: {label: "OSM Original", roads: "#6b625a", buildings: "#e0832e", water: "#4a9fd4",
+      parks: "#3da35d", meadows: "#8fcf5a", forest: "#2e7d46", border: "#3a3a3a",
+      "sym-verkehr": "#1f78c1", "sym-kultur": "#8a5a1c", "sym-freizeit": "#2f9a52",
+      "sym-gesundheit": "#c23b3b"},
+    standard: {label: "Klassisch", roads: "#222222", buildings: "#8c5749", water: "#256db0",
+      parks: "#477840", meadows: "#6a9a3c", forest: "#2f5a2c", border: "#222222"},
+    schwarz: {label: "Schwarz (ein Stift)", roads: "#111111", buildings: "#111111", water: "#111111",
+      parks: "#111111", meadows: "#111111", forest: "#111111", border: "#111111"},
+    blueprint: {label: "Blueprint", roads: "#0b2a5b", buildings: "#1f4f9c", water: "#3b82d6",
+      parks: "#2a66b8", meadows: "#5b9be0", forest: "#143c78", border: "#0b2a5b"},
+    terracotta: {label: "Terracotta", roads: "#3b2a22", buildings: "#b5532f", water: "#2f7f8f",
+      parks: "#6f7f3a", meadows: "#a3a04a", forest: "#4d5a2a", border: "#3b2a22"},
+    kueste: {label: "Küste", roads: "#2b3a42", buildings: "#7a8c96", water: "#0a8fc4",
+      parks: "#3f9a7b", meadows: "#7fc4a8", forest: "#1f6f5c", border: "#2b3a42"},
+    wueste: {label: "Wüste", roads: "#4a3a28", buildings: "#a8683a", water: "#2e8aa8",
+      parks: "#8a8a3a", meadows: "#c4a35a", forest: "#5c6b2a", border: "#4a3a28"},
+    alpin: {label: "Alpin", roads: "#30363d", buildings: "#7b5e4b", water: "#3a7fb8",
+      parks: "#3f7a3a", meadows: "#7aa65a", forest: "#1f4a2a", border: "#30363d"},
+    smaragd: {label: "Smaragd", roads: "#12332a", buildings: "#2f8f6a", water: "#1d6fa8",
+      parks: "#1f9a5a", meadows: "#6fcf97", forest: "#0f5a3a", border: "#12332a"},
+    mokka: {label: "Mokka", roads: "#2e1f16", buildings: "#7a4a2e", water: "#5a6f8a",
+      parks: "#6a5a2e", meadows: "#a08a52", forest: "#4a3a1e", border: "#2e1f16"}
+  };
+  for (const theme of Object.values(themes)) {
+    // Themes without their own symbol colours reuse their layer pens.
+    theme["sym-verkehr"] ??= theme.water;
+    theme["sym-kultur"] ??= theme.buildings;
+    theme["sym-freizeit"] ??= theme.parks;
+    theme["sym-gesundheit"] ??= theme.roads;
+  }
+  const colorIds = ["roads", "buildings", "water", "parks", "meadows", "forest", "border",
+    "sym-verkehr", "sym-kultur", "sym-freizeit", "sym-gesundheit"];
+
+  // ---- Symbols: drawn from a few strokes, in a unit square (-1…1, y down) ----
+  const circle = (cx, cy, r, n = 20) => Array.from({length: n + 1}, (_, i) =>
+    [cx + r * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)]);
+  const rectangle = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+  const glyphs = {
+    P: [[[-.4, .7], [-.4, -.7], [.15, -.7], [.4, -.45], [.4, -.2], [.15, .05], [-.4, .05]]],
+    H: [[[-.4, -.7], [-.4, .7]], [[.4, -.7], [.4, .7]], [[-.4, 0], [.4, 0]]],
+    T: [[[-.5, -.7], [.5, -.7]], [[0, -.7], [0, .7]]],
+    B: [[[-.4, .7], [-.4, -.7], [.15, -.7], [.4, -.45], [.15, -.05], [-.4, -.05]],
+      [[.15, -.05], [.45, .2], [.45, .45], [.15, .7], [-.4, .7]]],
+    S: [[[.4, -.5], [.2, -.7], [-.25, -.7], [-.45, -.45], [-.25, -.15], [.25, .15], [.45, .4],
+      [.25, .7], [-.2, .7], [-.4, .5]]],
+    W: [[[-.6, -.7], [-.3, .7], [0, -.2], [.3, .7], [.6, -.7]]],
+    C: [[[.45, -.45], [.25, -.7], [-.2, -.7], [-.45, -.4], [-.45, .4], [-.2, .7], [.25, .7], [.45, .45]]],
+    i: [[[0, -.7], [0, -.55]], [[0, -.25], [0, .7]]]
+  };
+  const glyph = (letter, scale = 1, dx = 0, dy = 0) =>
+    glyphs[letter].map(line => line.map(([x, y]) => [x * scale + dx, y * scale + dy]));
+  const house = [[-.9, -.1], [0, -.7], [.9, -.1], [-.9, -.1]];
+  const wave = y => Array.from({length: 13}, (_, i) =>
+    [-.9 + 1.8 * i / 12, y + .22 * Math.sin(2 * Math.PI * i / 6)]);
+
+  const symbolCategories = {
+    verkehr: "Verkehr und Wasser", kultur: "Kultur und Öffentliches",
+    freizeit: "Freizeit und Natur", gesundheit: "Gesundheit und Bildung"
+  };
+  // minArea: skip mapped areas smaller than the symbol (private pools, tiny car parks).
+  const symbolCatalog = [
+    {id: "bahnhof", label: "Bahnhof, Haltepunkt", cat: "verkehr",
+      filters: [[["railway", "station"]], [["railway", "halt"]]],
+      draw: () => [circle(0, 0, .9), [[-.9, 0], [.9, 0]]]},
+    {id: "tram", label: "Straßenbahn-Haltestelle", cat: "verkehr",
+      filters: [[["railway", "tram_stop"]]], draw: () => [circle(0, 0, .95), ...glyph("T", .8)]},
+    {id: "busbahnhof", label: "Busbahnhof", cat: "verkehr",
+      filters: [[["amenity", "bus_station"]]], draw: () => [circle(0, 0, .95), ...glyph("B", .8)]},
+    {id: "parkplatz", label: "Parkplatz", cat: "verkehr", minArea: true,
+      filters: [[["amenity", "parking"], ["parking", "!underground"]]],
+      draw: () => [rectangle(-.9, -.9, .9, .9), ...glyph("P", .9)]},
+    {id: "schleuse", label: "Schleuse", cat: "verkehr",
+      filters: [[["waterway", "lock_gate"]]], draw: () => [[[-.5, -.9], [-.5, .9]], [[.5, -.9], [.5, .9]]]},
+    {id: "wehr", label: "Wehr", cat: "verkehr",
+      filters: [[["waterway", "weir"]]],
+      draw: () => [[[-.9, 0], [.9, 0]], [[-.9, -.5], [-.45, .5], [0, -.5], [.45, .5], [.9, -.5]]]},
+    {id: "schwimmbad", label: "Schwimmbad", cat: "verkehr", minArea: true,
+      filters: [[["leisure", "swimming_pool"], ["access", "!private"]], [["leisure", "water_park"]],
+        [["leisure", "sports_centre"], ["sport", "swimming"]]],
+      draw: () => [wave(-.4), wave(.4)]},
+    {id: "wasserturm", label: "Wasserturm", cat: "verkehr",
+      filters: [[["man_made", "water_tower"]]],
+      draw: () => [circle(0, -.45, .45), [[-.15, -.05], [-.15, .9]], [[.15, -.05], [.15, .9]]]},
+    {id: "kirche", label: "Kirche", cat: "kultur",
+      filters: [[["amenity", "place_of_worship"], ["religion", "christian"]]],
+      draw: () => [[[0, -1], [0, 1]], [[-.6, -.4], [.6, -.4]]]},
+    {id: "museum", label: "Museum", cat: "kultur", filters: [[["tourism", "museum"]]],
+      draw: () => [[[-.9, -.2], [0, -.9], [.9, -.2], [-.9, -.2]], [[-.6, -.2], [-.6, .7]],
+        [[-.2, -.2], [-.2, .7]], [[.2, -.2], [.2, .7]], [[.6, -.2], [.6, .7]], [[-.9, .7], [.9, .7]]]},
+    {id: "theater", label: "Theater", cat: "kultur", filters: [[["amenity", "theatre"]]],
+      draw: () => [circle(0, 0, .9), [[-.3, -.35], [-.3, -.15]], [[.3, -.35], [.3, -.15]],
+        Array.from({length: 9}, (_, i) => {
+          const a = (25 + 130 * i / 8) * Math.PI / 180;
+          return [.5 * Math.cos(a), .05 + .45 * Math.sin(a)];
+        })]},
+    {id: "burg", label: "Burg, Schloss", cat: "kultur", filters: [[["historic", "castle"]]],
+      draw: () => [[[-.6, .85], [-.6, -.85], [-.3, -.85], [-.3, -.5], [0, -.5], [0, -.85], [.3, -.85],
+        [.3, -.5], [.6, -.5], [.6, .85], [-.6, .85]]]},
+    {id: "aussichtsturm", label: "Aussichtsturm", cat: "kultur",
+      filters: [[["man_made", "tower"], ["tower:type", "observation"]]],
+      draw: () => [[[-.35, .9], [-.2, -.5], [.2, -.5], [.35, .9]],
+        [[-.6, -.5], [.6, -.5], [.5, -.9], [-.5, -.9], [-.6, -.5]]]},
+    {id: "touristinfo", label: "Touristeninformation", cat: "kultur",
+      filters: [[["tourism", "information"], ["information", "office"]]],
+      draw: () => [circle(0, 0, .95), ...glyph("i", .9)]},
+    {id: "rathaus", label: "Rathaus", cat: "kultur", filters: [[["amenity", "townhall"]]],
+      draw: () => [house, rectangle(-.8, -.1, .8, .85), [[0, -.7], [0, -1]]]},
+    {id: "wc", label: "Öffentliche Toilette", cat: "kultur", filters: [[["amenity", "toilets"]]],
+      draw: () => [...glyph("W", .5, -.5), ...glyph("C", .5, .5)]},
+    {id: "aussichtspunkt", label: "Aussichtspunkt", cat: "freizeit",
+      filters: [[["tourism", "viewpoint"]]],
+      draw: () => [[[0, -.95], [.95, 0], [0, .95], [-.95, 0], [0, -.95]], circle(0, 0, .3, 12)]},
+    {id: "spielplatz", label: "Spielplatz", cat: "freizeit", minArea: true,
+      filters: [[["leisure", "playground"]]],
+      draw: () => [[[-.8, .9], [0, -.9], [.8, .9]], [[-.3, -.1], [-.3, .5]], [[.3, -.1], [.3, .5]],
+        [[-.4, .5], [.4, .5]]]},
+    {id: "stadion", label: "Stadion", cat: "freizeit", filters: [[["leisure", "stadium"]]],
+      draw: () => [Array.from({length: 25}, (_, i) => [.95 * Math.cos(Math.PI * i / 12), .62 * Math.sin(Math.PI * i / 12)]),
+        Array.from({length: 25}, (_, i) => [.55 * Math.cos(Math.PI * i / 12), .3 * Math.sin(Math.PI * i / 12)])]},
+    {id: "friedhof", label: "Friedhof", cat: "freizeit",
+      filters: [[["landuse", "cemetery"]], [["amenity", "grave_yard"]]],
+      draw: () => [[[0, -.9], [0, .9]], [[-.5, -.4], [.5, -.4]]]},
+    {id: "schule", label: "Schule", cat: "gesundheit", filters: [[["amenity", "school"]]],
+      draw: () => [rectangle(-.9, -.9, .9, .9), ...glyph("S", .85)]},
+    {id: "universitaet", label: "Hochschule, Universität", cat: "gesundheit",
+      filters: [[["amenity", "university"]], [["amenity", "college"]]],
+      draw: () => [[[-.9, -.2], [0, -.7], [.9, -.2], [0, .3], [-.9, -.2]],
+        [[-.5, .05], [-.5, .6], [0, .9], [.5, .6], [.5, .05]]]},
+    {id: "krankenhaus", label: "Krankenhaus", cat: "gesundheit", filters: [[["amenity", "hospital"]]],
+      draw: () => [rectangle(-.9, -.9, .9, .9), [[0, -.55], [0, .55]], [[-.55, 0], [.55, 0]]]}
+  ];
+
+  // Forest symbols by leaf type: circle (broadleaved), triangle (needleleaved), circle with stem (mixed or unknown).
+  const treeShapes = {
+    broadleaved: () => [circle(0, 0, 1, 12)],
+    needleleaved: () => [[[0, -1], [.85, .8], [-.85, .8], [0, -1]]],
+    mixed: () => [circle(0, -.2, .8, 12), [[0, .6], [0, 1]]]
+  };
 
   const layerStyles = {
     roads: {label: "Straßen und Wege", color: "#222222"},
     buildings: {label: "Gebäude", color: "#8c5749"},
     water: {label: "Wasser", color: "#256db0"},
-    green: {label: "Grünflächen", color: "#477840"}
+    parks: {label: "Parks und Gärten", color: "#477840"},
+    meadows: {label: "Wiesen und Freiflächen", color: "#6a9a3c"},
+    forest: {label: "Wald", color: "#2f5a2c"}
   };
 
   function lineToPath(points, polygon, onPaper) {
@@ -565,16 +776,16 @@ function startMap() {
     return commands;
   }
 
-  function hatchPaths(rings, polygon, onPaper, spacing, degrees = 45) {
+  function hatchPaths(rings, polygon, onPaper, spacing, angleDegrees = 45, blockers = [], stats = {}) {
     // Intersect parallel scan lines with all rings using the even-odd rule,
-    // so inner rings (courtyards, islands) stay free. The angle is measured
-    // in SVG coordinates (y points down): 0° = horizontal, 45° = the former
-    // diagonal from top left to bottom right.
-    const a = degrees * Math.PI / 180;
-    const cos = Math.cos(a);
-    const sin = Math.sin(a);
-    const rotate = ([x, y]) => [x * cos + y * sin, -x * sin + y * cos];
-    const restore = (u, v) => [u * cos - v * sin, u * sin + v * cos];
+    // so inner rings (courtyards, islands) stay empty. The angle is the line
+    // direction on paper, clockwise from horizontal (y points down); 45° is
+    // the former fixed diagonal.
+    const a = angleDegrees * Math.PI / 180;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const rotate = ([x, y]) => [x * c + y * s, -x * s + y * c];
+    const restore = (u, v) => [u * c - v * s, u * s + v * c];
     const rows = rings.map(ring => ring.map(rotate));
     const frameLimits = polygon.map(point => rotate(point)[1]);
     let min = Infinity;
@@ -593,26 +804,162 @@ function startMap() {
       const crossings = [];
       for (const ring of rows) {
         for (let i = 1; i < ring.length; i++) {
-          const [u1, v1] = ring[i - 1];
-          const [u2, v2] = ring[i];
-          if ((v1 > v) !== (v2 > v)) crossings.push(u1 + (u2 - u1) * (v - v1) / (v2 - v1));
+          const [p, pv] = ring[i - 1];
+          const [q, qv] = ring[i];
+          if ((pv > v) !== (qv > v)) crossings.push(p + (q - p) * (v - pv) / (qv - pv));
         }
       }
-      crossings.sort((p, q) => p - q);
+      crossings.sort((x, y) => x - y);
       for (let i = 0; i + 1 < crossings.length; i += 2) {
         const start = restore(crossings[i], v);
         const end = restore(crossings[i + 1], v);
         const segment = clipSegment(start, end, polygon);
         if (!segment) continue;
-        const [from, to] = segment.map(onPaper);
-        if (from !== to) paths.push("M" + from + "L" + to);
+        const {pieces, cut} = subtractBlockers(segment[0], segment[1], blockers);
+        if (cut) stats.cut = (stats.cut || 0) + 1;
+        for (const piece of pieces) {
+          const [from, to] = piece.map(onPaper);
+          if (from !== to) paths.push("M" + from + "L" + to);
+        }
+      }
+    }
+    return paths;
+  }
+
+  function pointInPolygon([x, y], polygon) {
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const [xi, yi] = polygon[i];
+      const [xj, yj] = polygon[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+
+  // Keep a symbol only when all four corners of its box lie inside the frame.
+  function symbolFits([x, y], half, polygon) {
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([dx, dy]) =>
+      pointInPolygon([x + dx * half, y + dy * half], polygon));
+  }
+
+  function ringCentroid(points) {
+    let area = 0;
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < points.length - 1; i++) {
+      const [x0, y0] = points[i];
+      const [x1, y1] = points[i + 1];
+      const cross = x0 * y1 - x1 * y0;
+      area += cross;
+      cx += (x0 + x1) * cross;
+      cy += (y0 + y1) * cross;
+    }
+    if (Math.abs(area) < 1e-9) return null;
+    return [cx / (3 * area), cy / (3 * area)];
+  }
+
+  function lineMidpoint(points) {
+    let total = 0;
+    for (let i = 1; i < points.length; i++) total += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+    let walk = total / 2;
+    for (let i = 1; i < points.length; i++) {
+      const length = Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+      if (walk <= length && length > 0) {
+        const t = walk / length;
+        return [points[i - 1][0] + t * (points[i][0] - points[i - 1][0]),
+          points[i - 1][1] + t * (points[i][1] - points[i - 1][1])];
+      }
+      walk -= length;
+    }
+    return points[0];
+  }
+
+  // Place point symbols for nodes and for the centres of mapped areas and lines.
+  function symbolPaths(pois, enabled, size, geometry) {
+    const {polygon, onPaper, project} = geometry;
+    const half = size / 2;
+    const placed = Object.fromEntries(enabled.map(id => [id, []]));
+    const result = {};
+    let count = 0;
+    const candidates = [];
+    for (const node of pois.nodes) candidates.push({tags: node.tags, at: project([node.lat, node.lon]), area: 0});
+    for (const way of pois.ways) {
+      const points = way.geometry.map(point => project(point));
+      if (points.length < 2 || points.some(point => !point)) continue;
+      const xs = points.map(point => point[0]);
+      const ys = points.map(point => point[1]);
+      const closed = points.length >= 4 && samePoint(way.geometry[0], way.geometry.at(-1));
+      const at = closed ? ringCentroid(points) ?? lineMidpoint(points) : lineMidpoint(points);
+      candidates.push({tags: way.tags, at,
+        area: closed ? Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) : 0});
+    }
+    for (const {tags, at, area} of candidates) {
+      if (!tags || !at) continue;
+      const symbol = symbolCatalog.find(item => enabled.includes(item.id) && matchFilters(tags, item.filters));
+      if (!symbol) continue;
+      if (symbol.minArea && area && area < size * 0.8) continue;
+      if (!symbolFits(at, half, polygon)) continue;
+      // The same place is often mapped as a point and as an area.
+      if (placed[symbol.id].some(other => Math.hypot(other[0] - at[0], other[1] - at[1]) < size * 1.6)) continue;
+      placed[symbol.id].push(at);
+      const paths = symbol.draw().map(line =>
+        "M" + line.map(([x, y]) => onPaper([at[0] + x * half, at[1] + y * half])).join("L"));
+      (result[symbol.cat] ??= []).push(...paths);
+      count += paths.length;
+    }
+    return {byCategory: result, count};
+  }
+
+  // Staggered grid of tree symbols inside an area; holes and the area's edge stay clear.
+  function forestSymbolPaths(rings, polygon, onPaper, tags, spacing, size) {
+    const kind = tags?.leaf_type === "broadleaved" || tags?.leaf_type === "needleleaved"
+      ? tags.leaf_type : "mixed";
+    const half = size / 2;
+    const shape = treeShapes[kind]();
+    const all = rings.flat();
+    const frame = polygon;
+    const minX = Math.max(Math.min(...all.map(p => p[0])), Math.min(...frame.map(p => p[0])));
+    const maxX = Math.min(Math.max(...all.map(p => p[0])), Math.max(...frame.map(p => p[0])));
+    const minY = Math.max(Math.min(...all.map(p => p[1])), Math.min(...frame.map(p => p[1])));
+    const maxY = Math.min(Math.max(...all.map(p => p[1])), Math.max(...frame.map(p => p[1])));
+    const rowHeight = spacing * 0.866;
+    const paths = [];
+    const clearance = half * 1.15;
+    for (let row = Math.ceil(minY / rowHeight); row * rowHeight <= maxY; row++) {
+      const y = row * rowHeight;
+      const shift = Math.abs(row % 2) * spacing / 2;
+      for (let column = Math.ceil((minX - shift) / spacing); column * spacing + shift <= maxX; column++) {
+        const point = [column * spacing + shift, y];
+        let inside = false;
+        for (const ring of rings) if (pointInPolygon(point, ring)) inside = !inside;
+        if (!inside || !symbolFits(point, half, frame)) continue;
+        let near = false;
+        for (const ring of rings) {
+          for (let i = 1; i < ring.length && !near; i++) {
+            const [ax, ay] = ring[i - 1];
+            const [bx, by] = ring[i];
+            const dx = bx - ax;
+            const dy = by - ay;
+            const length = dx * dx + dy * dy;
+            const t = length ? Math.max(0, Math.min(1, ((point[0] - ax) * dx + (point[1] - ay) * dy) / length)) : 0;
+            near = Math.hypot(point[0] - ax - t * dx, point[1] - ay - t * dy) < clearance;
+          }
+          if (near) break;
+        }
+        if (near) continue;
+        for (const line of shape) {
+          paths.push("M" + line.map(([x, z]) => onPaper([point[0] + x * half, point[1] + z * half])).join("L"));
+        }
       }
     }
     return paths;
   }
 
   function layersToSvg(layers, geometry) {
-    const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder, hatch, colors = {}} = geometry;
+    const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder, hatch,
+      bridgeBlockers: blockers = [], colors = {}, forest = {mode: "hatch"},
+      symbols = {byCategory: {}, count: 0}} = geometry;
+    const stats = {cut: 0};
     let count = 0;
     const groups = [];
     const group = (id, label, color, paths) =>
@@ -621,8 +968,8 @@ function startMap() {
         '" stroke-width="0.2"/>').join("") + '</g>';
 
     for (const [id, {lines, areas}] of Object.entries(layers)) {
-      const label = layerStyles[id].label;
-      const color = colors[id] ?? layerStyles[id].color;
+      const {label} = layerStyles[id];
+      const color = colors[id] || layerStyles[id].color;
       const paths = lines.map(line => lineToPath(line.map(project), polygon, onPaper)).filter(Boolean);
       for (const area of areas) {
         const rings = area.map(ring => ring.map(project));
@@ -631,21 +978,26 @@ function startMap() {
           const outline = lineToPath(ring, polygon, onPaper);
           if (outline) paths.push(outline);
         }
-        const setting = hatch[id];
-        const type = setting?.type ?? "lines";
-        if (setting && type !== "none") {
-          paths.push(...hatchPaths(rings, polygon, onPaper, setting.spacing, setting.angle));
-          if (type === "cross") {
-            paths.push(...hatchPaths(rings, polygon, onPaper, setting.spacing, setting.angle + 90));
-          }
+        if (id === "forest" && forest.mode !== "hatch") {
+          paths.push(...forestSymbolPaths(rings, polygon, onPaper, area.tags, forest.spacing, forest.size));
         }
+        // Only area layers carry hatching; roads and centre lines stay lines.
+        const setting = id === "forest" && forest.mode === "symbols" ? undefined : hatch[id];
+        // Bridge decks interrupt the water hatching only.
+        if (setting) paths.push(...hatchPaths(rings, polygon, onPaper, setting.spacing,
+          setting.angle, id === "water" ? blockers : [], stats));
       }
       count += paths.length;
       groups.push(group(id, label, color, paths));
     }
+    for (const [cat, paths] of Object.entries(symbols.byCategory)) {
+      groups.push(group("symbols-" + cat, "Symbole · " + symbolCategories[cat],
+        colors["sym-" + cat] || "#222222", paths));
+    }
+    count += symbols.count;
     if (!count) return null;
     if (drawBorder) {
-      groups.push(group("border", "Umrandung", colors.border ?? "#222222",
+      groups.push(group("border", "Umrandung", colors.border || "#222222",
         ["M" + polygon.map(onPaper).join("L") + "Z"]));
     }
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"' +
@@ -654,21 +1006,34 @@ function startMap() {
       paperWidth + ' ' + paperHeight + '">' +
       '<!-- © OpenStreetMap contributors · https://www.openstreetmap.org/copyright -->' +
       groups.join("") + '</svg>';
-    return {svg, count};
+    return {svg, count, bridgeCuts: stats.cut, symbolCount: symbols.count};
   }
 
   const layerFilters = {
     roads: [[["highway"], ["area", "!yes"]]],
     buildings: [[["building", "!no"]]],
     water: [[["natural", "water"]], [["waterway"]], [["landuse", "reservoir"]]],
-    green: [
-      [["leisure", "park"]], [["leisure", "garden"]], [["natural", "wood"]],
-      [["landuse", "forest"]], [["landuse", "grass"]], [["landuse", "recreation_ground"]]
-    ]
+    parks: [[["leisure", "park"]], [["leisure", "garden"]]],
+    meadows: [
+      [["landuse", "grass"]], [["landuse", "meadow"]], [["landuse", "village_green"]],
+      [["landuse", "recreation_ground"]], [["natural", "grassland"]]
+    ],
+    forest: [[["natural", "wood"]], [["landuse", "forest"]]]
   };
 
+  // A way tagged for several green layers is drawn once, in this priority order.
+  const greenLayers = ["parks", "meadows", "forest"];
+  const areaLayers = ["buildings", "water", ...greenLayers];
+  function greenOwner(tags) {
+    return greenLayers.find(id => tagsMatch(tags, id));
+  }
+
   function tagsMatch(tags, id) {
-    return layerFilters[id].some(filter => filter.every(([key, value]) => {
+    return matchFilters(tags, layerFilters[id]);
+  }
+
+  function matchFilters(tags, filters) {
+    return filters.some(filter => filter.every(([key, value]) => {
       if (value === undefined) return Object.hasOwn(tags, key);
       if (value.startsWith("!")) {
         return (key !== "building" || Object.hasOwn(tags, key)) &&
@@ -707,14 +1072,17 @@ function startMap() {
     const assembledMembers = Object.fromEntries(selectedLayers.map(id => [id, new Set()]));
     for (const {tags, members} of relations) {
       if (tags?.type !== "multipolygon") continue;
-      const matching = selectedLayers.filter(id => id !== "roads" && tagsMatch(tags, id));
+      const matching = selectedLayers.filter(id => id !== "roads" && tagsMatch(tags, id) &&
+        (!greenLayers.includes(id) || greenOwner(tags) === id));
       if (!matching.length || members.some(member => !member.geometry ||
           member.geometry.length < 2 || member.geometry.some(point => !point))) continue;
       const outer = joinRings(members.filter(member => member.role !== "inner").map(m => m.geometry));
       const inner = joinRings(members.filter(member => member.role === "inner").map(m => m.geometry));
       if (!outer?.length || !inner) continue;
       for (const id of matching) {
-        layers[id].areas.push([...outer, ...inner]);
+        const rings = [...outer, ...inner];
+        rings.tags = tags;
+        layers[id].areas.push(rings);
         for (const member of members) assembledMembers[id].add(member.ref);
       }
     }
@@ -724,15 +1092,26 @@ function startMap() {
         samePoint(geometry[0], geometry.at(-1));
       for (const id of selectedLayers) {
         if (assembledMembers[id].has(wayId) || !tagsMatch(tags, id)) continue;
+        if (greenLayers.includes(id) && greenOwner(tags) !== id) continue;
         const area = closed && tags.area !== "no" &&
-          (id === "buildings" || id === "green" ||
+          (id === "buildings" || greenLayers.includes(id) ||
             (id === "water" && (tags.natural === "water" || tags.landuse === "reservoir" ||
               tags.waterway === "riverbank" || tags.area === "yes")));
-        if (area) layers[id].areas.push([geometry]);
+        if (area) {
+          const rings = [geometry];
+          rings.tags = tags;
+          layers[id].areas.push(rings);
+        }
         else layers[id].lines.push(geometry);
       }
     }
     return layers;
+  }
+
+  function bridgeWays(ways) {
+    return ways.filter(way => way.tags?.bridge && way.tags.bridge !== "no" &&
+      (way.tags.highway || way.tags.railway) && Array.isArray(way.geometry) &&
+      way.geometry.length >= 2);
   }
 
   function parseLayers(text, selectedLayers) {
@@ -763,7 +1142,11 @@ function startMap() {
           return {ref, role: member.getAttribute("role"), geometry: byId.get(ref)};
         })
       }));
-      return selectLayers(ways, relations, selectedLayers);
+      const pointTags = Array.from(osm.querySelectorAll("node[id][lat][lon]"), node => ({
+        tags: readTags(node), lat: Number(node.getAttribute("lat")), lon: Number(node.getAttribute("lon"))
+      })).filter(node => Object.keys(node.tags).length);
+      return {layers: selectLayers(ways, relations, selectedLayers), bridges: bridgeWays(ways),
+        pois: {nodes: pointTags, ways: ways.filter(way => way.tags && way.geometry.length >= 2)}};
     }
     let data;
     try {
@@ -786,10 +1169,14 @@ function startMap() {
           ref: member.ref, role: member.role, geometry: coordinates(member.geometry)
         }))
       }));
-    return selectLayers(ways, relations, selectedLayers);
+    const pointTags = data.elements.filter(item => item?.type === "node" && item.tags &&
+      Number.isFinite(item.lat) && Number.isFinite(item.lon))
+      .map(item => ({tags: item.tags, lat: item.lat, lon: item.lon}));
+    return {layers: selectLayers(ways, relations, selectedLayers), bridges: bridgeWays(ways),
+      pois: {nodes: pointTags, ways: ways.filter(way => way.tags && way.geometry.length >= 2)}};
   }
 
-  function overpassQuery(bounds, selectedLayers) {
+  function overpassQuery(bounds, selectedLayers, withBridges, symbolIds = []) {
     const selectors = selectedLayers.flatMap(id => layerFilters[id].map(filter => {
       const tags = filter.map(([key, value]) => {
         if (value === undefined) return '["' + key + '"]';
@@ -803,7 +1190,22 @@ function startMap() {
       return "way" + tags + bbox +
         (id === "roads" ? "" : 'relation["type"="multipolygon"]' + tags + bbox);
     }));
-    return "[out:json][timeout:12];(" + selectors.join("") + ");out geom;";
+    if (withBridges) {
+      // Bridge decks are needed even when the road layer itself is off.
+      const bbox = "(" + bounds.join(",") + ");";
+      for (const kind of ["highway", "railway"]) {
+        selectors.push("way[" + '"' + kind + '"]["bridge"]["bridge"!="no"]' + bbox);
+      }
+    }
+    const bbox = "(" + bounds.join(",") + ");";
+    for (const symbol of symbolCatalog.filter(item => symbolIds.includes(item.id))) {
+      for (const filter of symbol.filters) {
+        const tags = filter.map(([key, value]) => value.startsWith("!")
+          ? '["' + key + '"!="' + value.slice(1) + '"]' : '["' + key + '"="' + value + '"]').join("");
+        selectors.push("node" + tags + bbox + "way" + tags + bbox);
+      }
+    }
+    return "[out:json][timeout:25];(" + selectors.join("") + ");out geom;";
   }
 
   function osmMapUrl([south, west, north, east]) {
@@ -859,8 +1261,22 @@ function startMap() {
       return;
     }
     const selectedLayers = Object.keys(layerStyles).filter(id => control("layer-" + id).checked);
-    if (!selectedLayers.length) {
-      message.textContent = "Wähle mindestens eine SVG-Ebene.";
+    const symbolSize = control("symbol-size").valueAsNumber;
+    const enabledSymbols = control("layer-symbols").checked
+      ? symbolCatalog.filter(item => control("sym-" + item.id).checked).map(item => item.id) : [];
+    if (!selectedLayers.length && !enabledSymbols.length) {
+      message.textContent = "Wähle mindestens eine SVG-Ebene oder ein Symbol.";
+      return;
+    }
+    if (enabledSymbols.length && !(symbolSize >= 1)) {
+      message.textContent = "Gib eine Symbolgröße ab 1 mm ein.";
+      return;
+    }
+    const forest = {mode: control("forest-mode").value,
+      spacing: control("forest-sym-spacing").valueAsNumber, size: control("forest-sym-size").valueAsNumber};
+    if (selectedLayers.includes("forest") && forest.mode !== "hatch" &&
+        !(forest.spacing >= 1.5 && forest.size >= 0.8)) {
+      message.textContent = "Wald: Symbolabstand ab 1,5 mm und Symbolgröße ab 0,8 mm eingeben.";
       return;
     }
     const box = selection.bbox;
@@ -869,27 +1285,24 @@ function startMap() {
       message.textContent = "Der Export unterstützt derzeit Ausschnitte zwischen −180° und 180° Länge.";
       return;
     }
+    // Each area layer has its own spacing and angle; only selected ones are checked.
     const hatch = {};
-    for (const id of hatchLayers.filter(id => selectedLayers.includes(id))) {
-      const type = control("hatch-type-" + id).value;
+    for (const id of selectedLayers.filter(id => id !== "roads" &&
+        !(id === "forest" && forest.mode === "symbols"))) {
       const spacingField = control("hatch-spacing-" + id);
       const angleField = control("hatch-angle-" + id);
-      const label = layerStyles[id].label;
-      if (type === "none") {
-        hatch[id] = {type};
-        continue;
-      }
-      if (!Number.isFinite(spacingField.valueAsNumber) || !spacingField.checkValidity()) {
-        message.textContent = "Gib für " + label + " einen Schraffurabstand ab 0,1 mm ein.";
+      const spacing = spacingField.valueAsNumber;
+      const angle = angleField.valueAsNumber;
+      if (!Number.isFinite(spacing) || !spacingField.checkValidity()) {
+        message.textContent = "Gib für " + layerStyles[id].label + " einen Schraffurabstand ab 0,1 mm ein.";
         return;
       }
-      if (!Number.isFinite(angleField.valueAsNumber)) {
-        message.textContent = "Gib für " + label + " einen Schraffurwinkel in Grad ein.";
+      if (!Number.isFinite(angle)) {
+        message.textContent = "Gib für " + layerStyles[id].label + " einen Schraffurwinkel in Grad ein.";
         return;
       }
-      hatch[id] = {type, spacing: spacingField.valueAsNumber, angle: angleField.valueAsNumber};
+      hatch[id] = {spacing, angle};
     }
-    const colors = Object.fromEntries(colorIds.map(id => [id, control("color-" + id).value]));
     const directUrl = osmMapUrl(bounds);
     const {paperWidth, paperHeight, shape, rotation} = format;
     const polygon = shapePolygon(shape, selection.widthMm, selection.heightMm);
@@ -899,7 +1312,8 @@ function startMap() {
     const sin = Math.sin(angle);
     const scale = worldScale;
     const geometry = {
-      paperWidth, paperHeight, polygon, hatch, colors, drawBorder: control("draw-border").checked,
+      paperWidth, paperHeight, polygon, hatch, forest, drawBorder: control("draw-border").checked,
+      colors: Object.fromEntries(colorIds.map(id => [id, control("color-" + id).value])),
       onPaper: ([x,y]) => (x + paperWidth / 2).toFixed(3) + " " + (y + paperHeight / 2).toFixed(3),
       project(coordinates) {
         if (!coordinates || !coordinates.every(Number.isFinite)) return null;
@@ -909,11 +1323,17 @@ function startMap() {
         return [x * cos + y * sin, -x * sin + y * cos];
       }
     };
+    // The deck cut-out only matters for the water hatching.
+    const useBridges = selectedLayers.includes("water") && control("clear-bridges").checked;
     exportButton.disabled = true;
     try {
-      const query = overpassQuery(bounds, selectedLayers);
-      const layers = await loadLayers(query, directUrl, selectedLayers,
+      const query = overpassQuery(bounds, selectedLayers, useBridges, enabledSymbols);
+      const {layers, bridges, pois} = await loadLayers(query, directUrl, selectedLayers,
         text => { message.textContent = text; });
+      geometry.symbols = enabledSymbols.length
+        ? symbolPaths(pois, enabledSymbols, symbolSize, geometry) : {byCategory: {}, count: 0};
+      geometry.bridgeBlockers = useBridges
+        ? bridgeBlockers(bridges, geometry.project, 1000 / selection.ratio) : [];
       const result = layersToSvg(layers, geometry);
       if (!result) {
         message.textContent = "Keine Linien für die gewählten Ebenen im Ausschnitt gefunden.";
@@ -924,7 +1344,9 @@ function startMap() {
       downloadLink.hidden = false;
       svgText.value = result.svg;
       svgSource.hidden = false;
-      message.textContent = result.count + " Pfade in den gewählten Ebenen bereit.";
+      message.textContent = result.count + " Pfade in den gewählten Ebenen bereit." +
+        (result.symbolCount ? " " + result.symbolCount + " Symbolstriche." : "") +
+        (result.bridgeCuts ? " " + result.bridgeCuts + " Schraffurlinien an Brücken unterbrochen." : "");
     } catch (error) {
       message.textContent = "Export fehlgeschlagen · " + error.message;
     } finally {
@@ -980,29 +1402,19 @@ function startMap() {
     };
   }
 
-  const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation", "paper-margin"];
-  const hatchLayers = ["buildings", "water", "green"];
-  const hatchControls = hatchLayers.flatMap(id =>
-    ["hatch-type-" + id, "hatch-spacing-" + id, "hatch-angle-" + id]);
-  const colorIds = [...Object.keys(layerStyles), "border"];
-  const colorControls = ["palette", ...colorIds.map(id => "color-" + id)];
-  const palettes = {
-    standard: {roads: "#222222", buildings: "#8c5749", water: "#256db0", green: "#477840", border: "#222222"},
-    mono: {roads: "#111111", buildings: "#111111", water: "#111111", green: "#111111", border: "#111111"},
-    sepia: {roads: "#3b2a1e", buildings: "#7a4a2b", water: "#4f7185", green: "#7d7a3a", border: "#3b2a1e"},
-    contrast: {roads: "#000000", buildings: "#d62828", water: "#0057b8", green: "#1f9d3a", border: "#000000"}
-  };
+  // One checkbox per symbol, grouped by category.
+  control("symbol-list").innerHTML = Object.entries(symbolCategories).map(([cat, name]) =>
+    '<details><summary>' + name + '</summary>' + symbolCatalog.filter(item => item.cat === cat).map(item =>
+      '<label><input type="checkbox" id="sym-' + item.id + '" checked> ' + item.label + '</label>').join("") +
+    '</details>').join("");
+  const hatchControls = ["buildings", "water", "parks", "meadows", "forest"].flatMap(id =>
+    ["hatch-spacing-" + id, "hatch-angle-" + id]);
+  const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation", "paper-margin",
+    ...hatchControls, "forest-mode", "forest-sym-spacing", "forest-sym-size", "symbol-size"];
   const drawingControls = ["draw-border", "clean-roads", "satellite-cover", "clear-bridges",
-    ...Object.keys(layerStyles).map(id => "layer-" + id)];
-  const settingIds = [...formatControls, ...hatchControls, ...colorControls, ...drawingControls];
-
-  function syncHatchFields() {
-    for (const id of hatchLayers) {
-      const none = control("hatch-type-" + id).value === "none";
-      control("hatch-spacing-" + id).disabled = none;
-      control("hatch-angle-" + id).disabled = none;
-    }
-  }
+    ...Object.keys(layerStyles).map(id => "layer-" + id), "layer-symbols",
+    ...symbolCatalog.map(item => "sym-" + item.id)];
+  const settingIds = [...formatControls, ...drawingControls, "theme", ...colorIds.map(id => "color-" + id)];
 
   function updateDrawingOptions() {
     control("border-preview").setAttribute("visibility",
@@ -1011,36 +1423,52 @@ function startMap() {
   }
 
   for (const id of formatControls) {
-    if (typeof view.settings?.[id] === "string") control(id).value = view.settings[id];
+    // Settings saved before per-layer hatching had one shared spacing; it becomes
+    // the starting value of every area layer. The angle starts at the old 45°.
+    const legacy = id.startsWith("hatch-spacing-") ? view.settings?.["hatch-spacing"] : undefined;
+    // Stand 21/22 had one green layer; its values start all three new ones.
+    const green = ["parks", "meadows", "forest"].some(g => id.endsWith("-" + g))
+      ? view.settings?.[id.replace(/-(parks|meadows|forest)$/, "-green")] : undefined;
+    const saved = view.settings?.[id];
+    if (typeof saved === "string") control(id).value = saved;
+    else if (typeof green === "string") control(id).value = green;
+    else if (typeof legacy === "string") control(id).value = legacy;
     control(id).addEventListener("input", updateFormat);
   }
-  // Stand 20 saved one shared spacing: use it as the start value of every layer.
-  const oldSpacing = view.settings?.["hatch-spacing"];
-  for (const id of hatchControls) {
-    const saved = view.settings?.[id];
-    if (typeof saved === "string") control(id).value = saved;
-    else if (id.startsWith("hatch-spacing-") && typeof oldSpacing === "string") {
-      control(id).value = oldSpacing;
-    }
-    control(id).addEventListener("input", () => { syncHatchFields(); saveView(); });
+  // Theme list and colours. A saved theme restores its colours; colours edited by
+  // hand are saved separately and shown as "Eigene".
+  control("theme").innerHTML = Object.entries(themes).map(([key, {label}]) =>
+    '<option value="' + key + '">' + label + '</option>').join("") +
+    '<option value="custom">Eigene</option>';
+  function applyTheme(key) {
+    for (const id of colorIds) control("color-" + id).value = themes[key][id];
   }
-  for (const id of colorControls) {
-    const saved = view.settings?.[id];
-    if (typeof saved === "string") control(id).value = saved;
+  applyTheme("osm");
+  control("theme").value = "osm";
+  const savedTheme = view.settings?.theme;
+  if (typeof savedTheme === "string" && (savedTheme in themes || savedTheme === "custom")) {
+    control("theme").value = savedTheme;
+    if (savedTheme in themes) applyTheme(savedTheme);
   }
-  control("palette").addEventListener("input", () => {
-    const palette = palettes[control("palette").value];
-    if (palette) for (const id of colorIds) control("color-" + id).value = palette[id];
-    saveView();
-  });
   for (const id of colorIds) {
+    const savedColor = view.settings?.["color-" + id];
+    if (control("theme").value === "custom" && /^#[0-9a-f]{6}$/i.test(savedColor)) {
+      control("color-" + id).value = savedColor;
+    }
     control("color-" + id).addEventListener("input", () => {
-      control("palette").value = "custom";
+      control("theme").value = "custom";
       saveView();
     });
   }
+  control("theme").addEventListener("change", () => {
+    if (control("theme").value in themes) applyTheme(control("theme").value);
+    saveView();
+  });
   for (const id of drawingControls) {
-    if (typeof view.settings?.[id] === "boolean") control(id).checked = view.settings[id];
+    const savedFlag = view.settings?.[id];
+    const oldGreen = /^layer-(parks|meadows|forest)$/.test(id) ? view.settings?.["layer-green"] : undefined;
+    if (typeof savedFlag === "boolean") control(id).checked = savedFlag;
+    else if (typeof oldGreen === "boolean") control(id).checked = oldGreen;
     control(id).addEventListener("change", updateDrawingOptions);
   }
   bindHandle(centerHandle, false);
@@ -1053,7 +1481,6 @@ function startMap() {
     map.invalidateSize({ pan: false });
     updateFrame();
   }).observe(document.getElementById("map"));
-  syncHatchFields();
   updateFormat();
   updateDrawingOptions();
 }
@@ -1073,7 +1500,7 @@ def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
     st.title("Stadtkarte für den Stiftplotter")
     st.caption("Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.")
-    st.caption("App-Stand 22 · Kartenbasis v9")
+    st.caption("App-Stand 25 · Kartenbasis v9")
     components.html(KARTE, height=720, scrolling=True)
 
 
