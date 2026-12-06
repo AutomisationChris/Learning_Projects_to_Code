@@ -116,6 +116,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     <button id="export-svg" type="button">SVG exportieren</button>
     <p id="export-status" role="status" aria-live="polite"></p>
     <a id="download-svg" download="stadtkarte.svg" hidden>SVG herunterladen</a>
+    <div id="layer-downloads" hidden></div>
     <details id="svg-source" hidden>
       <summary>SVG-Quelltext zum Kopieren</summary>
       <textarea id="svg-text" aria-label="SVG-Quelltext" rows="4" readonly></textarea>
@@ -488,29 +489,24 @@ function startMap() {
   function layersToSvg(layers, geometry) {
     const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder} = geometry;
     let count = 0;
-    const groups = [];
-    function layerGroup(id, label, color, paths) {
-      return '<g id="' + id + '" inkscape:groupmode="layer" inkscape:label="' + label +
-        '" stroke="' + color + '">' + paths + '</g>';
-    }
+    const groups = {};
+    const path = (d, color) => '<path d="' + d +
+      '" fill="none" stroke="' + color + '" stroke-width="0.2"/>';
+    const documentSvg = paths => '<svg xmlns="http://www.w3.org/2000/svg"' +
+      ' width="' + paperWidth + 'mm" height="' + paperHeight + 'mm" viewBox="0 0 ' +
+      paperWidth + ' ' + paperHeight + '">' +
+      '<!-- © OpenStreetMap contributors · https://www.openstreetmap.org/copyright -->' +
+      paths + '</svg>';
     for (const [id, lines] of Object.entries(layers)) {
-      const {label, color} = layerStyles[id];
+      const {color} = layerStyles[id];
       const paths = lines.map(line => lineToPath(line.map(project), polygon, onPaper)).filter(Boolean);
       count += paths.length;
-      groups.push(layerGroup(id, label, color,
-        paths.map(path => '<path d="' + path + '"/>').join("")));
+      if (paths.length) groups[id] = paths.map(d => path(d, color)).join("");
     }
     if (!count) return null;
-    if (drawBorder) {
-      groups.push(layerGroup("border", "Umrandung", "#222222",
-        '<path d="M' + polygon.map(onPaper).join("L") + 'Z"/>'));
-    }
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"' +
-      ' width="' + paperWidth + 'mm" height="' + paperHeight + 'mm" viewBox="0 0 ' +
-      paperWidth + ' ' + paperHeight + '" fill="none" stroke-width="0.2" stroke-linecap="round">' +
-      '<title>Stadtkarte</title><desc>© OpenStreetMap contributors · https://www.openstreetmap.org/copyright</desc>' +
-      groups.join("") + '</svg>';
-    return {svg, count};
+    if (drawBorder) groups.border = path("M" + polygon.map(onPaper).join("L") + "Z", "#222222");
+    const files = Object.fromEntries(Object.entries(groups).map(([id, paths]) => [id, documentSvg(paths)]));
+    return {svg: documentSvg(Object.values(groups).join("")), files, count};
   }
 
   const layerFilters = {
@@ -633,15 +629,21 @@ function startMap() {
   const svgSource = control("svg-source");
   const svgText = control("svg-text");
   const message = control("export-status");
-  let downloadUrl;
+  const layerDownloads = control("layer-downloads");
+  let urls = [];
+  function svgUrl(svg) {
+    const url = URL.createObjectURL(new Blob([svg], {type: "image/svg+xml"}));
+    urls.push(url);
+    return url;
+  }
   svgText.onclick = () => svgText.select();
   exportButton.onclick = async () => {
     downloadLink.hidden = true;
     svgSource.hidden = true;
-    if (downloadUrl) {
-      URL.revokeObjectURL(downloadUrl);
-      downloadUrl = undefined;
-    }
+    layerDownloads.hidden = true;
+    layerDownloads.replaceChildren();
+    urls.forEach(url => URL.revokeObjectURL(url));
+    urls = [];
     if (!selection) {
       message.textContent = "Warte, bis die Karte und der Auswahlrahmen geladen sind.";
       return;
@@ -686,8 +688,17 @@ function startMap() {
         message.textContent = "Keine Linien für die gewählten Ebenen im Ausschnitt gefunden.";
         return;
       }
-      downloadUrl = URL.createObjectURL(new Blob([result.svg], {type: "image/svg+xml"}));
-      downloadLink.href = downloadUrl;
+      downloadLink.href = svgUrl(result.svg);
+      for (const [id, svg] of Object.entries(result.files)) {
+        const link = document.createElement("a");
+        link.href = svgUrl(svg);
+        link.download = "stadtkarte-" + id + ".svg";
+        link.textContent = (layerStyles[id]?.label || "Umrandung") + " · SVG";
+        const row = document.createElement("div");
+        row.append(link);
+        layerDownloads.append(row);
+      }
+      layerDownloads.hidden = false;
       downloadLink.hidden = false;
       svgText.value = result.svg;
       svgSource.hidden = false;
@@ -795,7 +806,7 @@ def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
     st.title("Stadtkarte für den Stiftplotter")
     st.caption("Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.")
-    st.caption("App-Stand 17 · Kartenbasis v9")
+    st.caption("App-Stand 18 · Kartenbasis v9")
     components.html(KARTE, height=720, scrolling=True)
 
 
