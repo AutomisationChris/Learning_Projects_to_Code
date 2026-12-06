@@ -122,10 +122,15 @@ body { margin: 0; font-family: system-ui, sans-serif; color: #17241d; }
     <label><input id="clean-roads" type="checkbox" checked> Straßennetz vereinfachen</label>
     <label><input id="satellite-cover" type="checkbox"> Landnutzung aus Satellitendaten ergänzen</label>
     <label><input id="clear-bridges" type="checkbox" checked> Wasserschraffur an Brücken aussparen</label>
-    <small>Der Testexport enthält Straßen. Die drei Aufbereitungsoptionen sind für spätere Ebenen und Bearbeitungsschritte vorgemerkt.</small>
-    <button id="export-svg" type="button">Straßen-SVG vorbereiten</button>
+    <small>Die drei Aufbereitungsoptionen sind für spätere Bearbeitungsschritte vorgemerkt.</small>
+    <h2>SVG-Ebenen</h2>
+    <label><input id="layer-roads" type="checkbox" checked> Straßen und Wege</label>
+    <label><input id="layer-buildings" type="checkbox"> Gebäude</label>
+    <label><input id="layer-water" type="checkbox"> Wasser</label>
+    <label><input id="layer-green" type="checkbox"> Grünflächen</label>
+    <button id="export-svg" type="button">SVG vorbereiten</button>
     <p id="export-status" role="status" aria-live="polite"></p>
-    <a id="download-svg" download="stadtkarte-strassen.svg" hidden>SVG herunterladen</a>
+    <a id="download-svg" download="stadtkarte.svg" hidden>SVG herunterladen</a>
     <details id="svg-source" hidden>
       <summary>SVG-Quelltext zum Kopieren</summary>
       <textarea id="svg-text" aria-label="SVG-Quelltext" rows="4" readonly></textarea>
@@ -495,68 +500,59 @@ function startMap() {
       [a[0] + leave * dx, a[1] + leave * dy]];
   }
 
-  function roadsToSvg(ways, geometry) {
-    const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder} = geometry;
-    const paths = [];
-    for (const way of ways) {
-      if (!Array.isArray(way.geometry)) continue;
-      const points = way.geometry.map(project);
-      let commands = "";
-      let last = "";
-      for (let i = 1; i < points.length; i++) {
-        const a = points[i - 1];
-        const b = points[i];
-        const clipped = a && b ? clipSegment(a, b, polygon) : null;
-        if (!clipped) {
-          last = "";
-          continue;
-        }
-        const [start, end] = clipped.map(onPaper);
-        if (start === end) continue;
-        if (start !== last) commands += "M" + start;
-        commands += "L" + end;
-        last = end;
+  const layerStyles = {
+    roads: {label: "Straßen und Wege", color: "#222222"},
+    buildings: {label: "Gebäude", color: "#8c5749"},
+    water: {label: "Wasser", color: "#256db0"},
+    green: {label: "Grünflächen", color: "#477840"}
+  };
+
+  function lineToPath(points, polygon, onPaper) {
+    let commands = "";
+    let last = "";
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1];
+      const b = points[i];
+      const clipped = a && b ? clipSegment(a, b, polygon) : null;
+      if (!clipped) {
+        last = "";
+        continue;
       }
-      if (commands) paths.push('<path d="' + commands + '"/>');
+      const [start, end] = clipped.map(onPaper);
+      if (start === end) continue;
+      if (start !== last) commands += "M" + start;
+      commands += "L" + end;
+      last = end;
     }
-    if (!paths.length) return null;
-    const border = drawBorder ? '<path d="M' + polygon.map(onPaper).join("L") + 'Z"/>' : "";
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + paperWidth +
-      'mm" height="' + paperHeight + 'mm" viewBox="0 0 ' + paperWidth + ' ' + paperHeight + '">' +
-      '<title>Straßenkarte</title><desc>© OpenStreetMap contributors · https://www.openstreetmap.org/copyright</desc>' +
-      '<g fill="none" stroke="#181818" stroke-width="0.2" stroke-linecap="round">' +
-      paths.join("") + border + '</g></svg>';
-    return {svg, count: paths.length};
+    return commands;
   }
 
-  function parseRoads(text) {
-    if (text.trimStart().startsWith("<")) {
-      const doc = new DOMParser().parseFromString(text, "text/xml");
-      const osm = doc.documentElement;
-      if (osm.localName !== "osm" || doc.querySelector("parsererror")) {
-        throw new Error("Server lieferte eine Webseite oder ungültiges OSM-XML");
-      }
-      const nodes = new Map(Array.from(osm.querySelectorAll("node[id][lat][lon]"), node =>
-        [node.getAttribute("id"), {
-          lat: Number(node.getAttribute("lat")), lon: Number(node.getAttribute("lon"))
-        }]
-      ));
-      return Array.from(osm.querySelectorAll("way"))
-        .filter(way => way.querySelector('tag[k="highway"]') &&
-          !way.querySelector('tag[k="area"][v="yes"]'))
-        .map(way => ({geometry: Array.from(way.querySelectorAll("nd[ref]"),
-          ref => nodes.get(ref.getAttribute("ref")))}));
+  function layersToSvg(layers, geometry) {
+    const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder} = geometry;
+    let count = 0;
+    const groups = [];
+    function layerGroup(id, label, color, paths) {
+      return '<g id="' + id + '" inkscape:groupmode="layer" inkscape:label="' + label +
+        '" stroke="' + color + '">' + paths + '</g>';
     }
-    let data;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      throw new Error("Antwort enthält weder Overpass-JSON noch OSM-XML");
+    for (const [id, lines] of Object.entries(layers)) {
+      const {label, color} = layerStyles[id];
+      const paths = lines.map(line => lineToPath(line.map(project), polygon, onPaper)).filter(Boolean);
+      count += paths.length;
+      groups.push(layerGroup(id, label, color,
+        paths.map(path => '<path d="' + path + '"/>').join("")));
     }
-    if (data?.remark) throw new Error("Abfrage unvollständig");
-    if (!Array.isArray(data?.elements)) throw new Error("Keine Overpass-Elemente gefunden");
-    return data.elements.filter(element => element?.type === "way" &&
-      element.tags?.highway && element.tags.area !== "yes" && Array.isArray(element.geometry));
+    if (!count) return null;
+    if (drawBorder) {
+      groups.push(layerGroup("border", "Umrandung", "#222222",
+        '<path d="M' + polygon.map(onPaper).join("L") + 'Z"/>'));
+    }
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"' +
+      ' width="' + paperWidth + 'mm" height="' + paperHeight + 'mm" viewBox="0 0 ' +
+      paperWidth + ' ' + paperHeight + '" fill="none" stroke-width="0.2" stroke-linecap="round">' +
+      '<title>Stadtkarte</title><desc>© OpenStreetMap contributors · https://www.openstreetmap.org/copyright</desc>' +
+      groups.join("") + '</svg>';
+    return {svg, count};
   }
 
   const exportButton = control("export-svg");
@@ -577,6 +573,11 @@ function startMap() {
       message.textContent = "Warte, bis die Karte und der Auswahlrahmen geladen sind.";
       return;
     }
+    const selectedLayers = Object.keys(layerStyles).filter(id => control("layer-" + id).checked);
+    if (!selectedLayers.length) {
+      message.textContent = "Wähle mindestens eine SVG-Ebene.";
+      return;
+    }
     const box = selection.bbox;
     const bounds = [box.getSouth(), box.getWest(), box.getNorth(), box.getEast()];
     if (bounds[1] < -180 || bounds[3] > 180) {
@@ -593,9 +594,9 @@ function startMap() {
     const geometry = {
       paperWidth, paperHeight, polygon, drawBorder: control("draw-border").checked,
       onPaper: ([x,y]) => (x + paperWidth / 2).toFixed(3) + " " + (y + paperHeight / 2).toFixed(3),
-      project(latlng) {
-        if (!latlng || !Number.isFinite(latlng.lat) || !Number.isFinite(latlng.lon)) return null;
-        const point = map.project([latlng.lat, latlng.lon], 0);
+      project(coordinates) {
+        if (!coordinates) return null;
+        const point = map.project(coordinates, 0);
         const x = (point.x - center.x) / scale;
         const y = (point.y - center.y) / scale;
         return [x * cos + y * sin, -x * sin + y * cos];
@@ -603,11 +604,11 @@ function startMap() {
     };
     exportButton.disabled = true;
     try {
-      message.textContent = "Streamlit lädt Straßendaten …";
-      const ways = parseRoads(await requestRoads(bounds));
-      const result = roadsToSvg(ways, geometry);
+      message.textContent = "Streamlit lädt die gewählten Kartenebenen …";
+      const layers = await requestLayers(bounds, selectedLayers);
+      const result = layersToSvg(layers, geometry);
       if (!result) {
-        message.textContent = "Keine Straßenlinien in diesem Ausschnitt gefunden.";
+        message.textContent = "Keine Linien für die gewählten Ebenen im Ausschnitt gefunden.";
         return;
       }
       downloadUrl = URL.createObjectURL(new Blob([result.svg], {type: "image/svg+xml"}));
@@ -615,7 +616,7 @@ function startMap() {
       downloadLink.hidden = false;
       svgText.value = result.svg;
       svgSource.hidden = false;
-      message.textContent = result.count + " Straßenpfade bereit.";
+      message.textContent = result.count + " Pfade in den gewählten Ebenen bereit.";
     } catch (error) {
       const reason = error?.message || String(error || "Unbekannter Fehler");
       message.textContent = "Export fehlgeschlagen · " + reason;
@@ -673,7 +674,8 @@ function startMap() {
   }
 
   const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation", "paper-margin"];
-  const drawingControls = ["draw-border", "clean-roads", "satellite-cover", "clear-bridges"];
+  const drawingControls = ["draw-border", "clean-roads", "satellite-cover", "clear-bridges",
+    ...Object.keys(layerStyles).map(id => "layer-" + id)];
   const settingIds = [...formatControls, ...drawingControls];
 
   function updateDrawingOptions() {
@@ -708,7 +710,7 @@ function sendToStreamlit(type, data) {
 
 let pendingRoads;
 let requestNumber = 0;
-function requestRoads(bounds) {
+function requestLayers(bounds, layers) {
   const id = Date.now() + "-" + (++requestNumber);
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
@@ -716,7 +718,7 @@ function requestRoads(bounds) {
       reject(new Error("Streamlit hat innerhalb von 55 Sekunden keine Antwort geliefert."));
     }, 55000);
     pendingRoads = {id, resolve, reject, timeout};
-    sendToStreamlit("streamlit:setComponentValue", {value: {id, bounds}, dataType: "json"});
+    sendToStreamlit("streamlit:setComponentValue", {value: {id, bounds, layers}, dataType: "json"});
   });
 }
 
@@ -728,7 +730,7 @@ window.addEventListener("message", event => {
   pendingRoads = undefined;
   clearTimeout(timeout);
   if (result.error) reject(new Error(result.error));
-  else resolve(result.text);
+  else resolve(result.layers);
 });
 
 sendToStreamlit("streamlit:componentReady", {apiVersion: 1});
@@ -1526,7 +1528,18 @@ def map_component():
     return directory, component
 
 
-def road_sources(bounds):
+LAYER_FILTERS = {
+    "roads": ({"highway": None, "area": "!yes"},),
+    "buildings": ({"building": "!no"},),
+    "water": ({"natural": "water"}, {"waterway": None}, {"landuse": "reservoir"}),
+    "green": (
+        {"leisure": "park"}, {"leisure": "garden"}, {"natural": "wood"},
+        {"landuse": "forest"}, {"landuse": "grass"}, {"landuse": "recreation_ground"},
+    ),
+}
+
+
+def map_sources(bounds, layers):
     if not isinstance(bounds, list) or len(bounds) != 4 or any(
         type(value) not in (int, float) or not isfinite(value) for value in bounds
     ):
@@ -1535,11 +1548,24 @@ def road_sources(bounds):
     if not (-85 <= south < north <= 85 and -180 <= west < east <= 180):
         raise ValueError("Der Auswahlrahmen liegt außerhalb des unterstützten Kartenbereichs.")
 
-    query = (
-        '[out:json][timeout:12];way["highway"]["area"!="yes"]('
-        + ",".join(f"{value:.8f}" for value in bounds)
-        + ");out geom;"
-    )
+    if not isinstance(layers, list) or not layers or any(
+        not isinstance(layer, str) or layer not in LAYER_FILTERS for layer in layers
+    ):
+        raise ValueError("Ungültige SVG-Ebenenauswahl.")
+    bbox = ",".join(f"{value:.8f}" for value in bounds)
+    filters = []
+    for layer in dict.fromkeys(layers):
+        for tags in LAYER_FILTERS[layer]:
+            selector = "".join(
+                f'["{key}"]' if value is None else
+                f'["{key}"!="{value[1:]}"]' if value.startswith("!") else
+                f'["{key}"="{value}"]'
+                for key, value in tags.items()
+            )
+            if layer == "buildings":
+                selector = '["building"]' + selector
+            filters.append(f"way{selector}({bbox});")
+    query = "[out:json][timeout:12];(" + "".join(filters) + ");out geom;"
     params = urlencode({"data": query})
     sources = []
     if (north - south) * (east - west) <= 0.02:
@@ -1552,9 +1578,58 @@ def road_sources(bounds):
     return sources
 
 
-def load_roads(bounds):
+def tag_matches(tags, filters):
+    for key, value in filters.items():
+        actual = tags.get(key)
+        if value is None:
+            match = actual is not None
+        elif value.startswith("!"):
+            match = actual != value[1:]
+        else:
+            match = actual == value
+        if not match:
+            return False
+    return True
+
+
+def layer_lines(text, is_xml, layers):
+    if is_xml:
+        root = ElementTree.fromstring(text)
+        if root.tag != "osm":
+            raise ValueError("Antwort ist keine OSM-Kartendatei.")
+        points = {
+            node.attrib["id"]: [float(node.attrib["lat"]), float(node.attrib["lon"])]
+            for node in root.findall("node")
+        }
+        features = (
+            ({tag.attrib["k"]: tag.attrib["v"] for tag in way.findall("tag")},
+             [points.get(ref.attrib["ref"]) for ref in way.findall("nd")])
+            for way in root.findall("way")
+        )
+    else:
+        data = json.loads(text)
+        if not isinstance(data, dict) or data.get("remark") or not isinstance(data.get("elements"), list):
+            raise ValueError("Antwort enthält keine vollständigen Kartendaten.")
+        features = (
+            (way.get("tags", {}), [[point["lat"], point["lon"]] if point else None
+                                   for point in way["geometry"]])
+            for way in data["elements"] if way.get("type") == "way" and "geometry" in way
+        )
+    result = {layer: [] for layer in layers}
+    for tags, line in features:
+        if len(line) < 2:
+            continue
+        for layer in result:
+            if layer == "buildings" and "building" not in tags:
+                continue
+            if any(tag_matches(tags, filters) for filters in LAYER_FILTERS[layer]):
+                result[layer].append(line)
+    return result
+
+
+def load_layers(bounds, layers):
     errors = []
-    for name, url in road_sources(bounds):
+    for name, url in map_sources(bounds, layers):
         request = Request(url, headers={"User-Agent": "Stadtkarte-Stiftplotter/1.0"})
         try:
             with urlopen(request, timeout=14) as response:
@@ -1562,14 +1637,7 @@ def load_roads(bounds):
             if len(raw) > 12_000_000:
                 raise ValueError("Antwort zu groß. Bitte den Ausschnitt verkleinern.")
             text = raw.decode("utf-8-sig")
-            if name == "OpenStreetMap":
-                if ElementTree.fromstring(text).tag != "osm":
-                    raise ValueError("Antwort ist keine OSM-Kartendatei.")
-            else:
-                data = json.loads(text)
-                if not isinstance(data, dict) or data.get("remark") or not isinstance(data.get("elements"), list):
-                    raise ValueError("Antwort enthält keine vollständigen Straßendaten.")
-            return text
+            return layer_lines(text, name == "OpenStreetMap", layers)
         except HTTPError as error:
             errors.append(f"{name}: HTTP {error.code}")
         except (URLError, TimeoutError, OSError, ValueError, ElementTree.ParseError) as error:
@@ -1587,7 +1655,7 @@ def main():
     if not isinstance(event, dict) or not event.get("id") or (result and result["id"] == event["id"]):
         return
     try:
-        result = {"id": event["id"], "text": load_roads(event.get("bounds"))}
+        result = {"id": event["id"], "layers": load_layers(event.get("bounds"), event.get("layers"))}
     except (ValueError, RuntimeError) as error:
         result = {"id": event["id"], "error": str(error)}
     st.session_state.plotter_road_result = result
