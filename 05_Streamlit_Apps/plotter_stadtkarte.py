@@ -38,6 +38,10 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #custom-size[hidden] { display: none; }
 #custom-size input { width: 100%; box-sizing: border-box; }
 #plot-area { font-weight: 700; }
+#drawing { display: grid; gap: 7px; }
+#drawing label { display: flex; align-items: center; gap: 6px; }
+#drawing input[type="number"] { width: 70px; }
+#drawing p { margin: 0; font-size: 13px; }
 
 #controls input, #controls select, #controls button {
   font: inherit; padding: 5px 7px; border: 1px solid #aeb8b1; border-radius: 5px;
@@ -86,11 +90,27 @@ body { margin: 0; font-family: system-ui, sans-serif; }
   <h2>Maßstab</h2>
   <label for="preset">Voreinstellung</label>
   <select id="preset">
-    <option value="">Aus Karte</option>
+    <option value="">Maßstab wählen …</option>
     <option value="5000">1:5.000</option><option value="10000">1:10.000</option>
     <option value="14286">1:14.286</option><option value="25000">1:25.000</option>
     <option value="50000">1:50.000</option>
   </select>
+  <button id="scale-from-map">Maßstab aus Karte</button>
+  <section id="drawing" aria-labelledby="drawing-heading">
+    <h2 id="drawing-heading">Zeichnung</h2>
+    <p>Kartendaten · OpenStreetMap</p>
+    <label for="paper-margin">Papierrand (mm)
+      <input id="paper-margin" type="number" min="0" step="any" value="0">
+    </label>
+    <label><input id="draw-border" type="checkbox"> Umrandung zeichnen</label>
+    <p id="drawing-area"></p>
+    <label><input id="clean-roads" type="checkbox" checked> Straßennetz vereinfachen</label>
+    <label><input id="satellite-cover" type="checkbox"> Landnutzung aus Satellitendaten ergänzen</label>
+    <label><input id="clear-bridges" type="checkbox" checked> Wasserschraffur an Brücken aussparen</label>
+    <small>Der Testexport enthält Straßen. Die drei Aufbereitungsoptionen sind für spätere Ebenen und Bearbeitungsschritte vorgemerkt.</small>
+    <button id="export-svg" type="button">Straßen-SVG herunterladen</button>
+    <p id="export-status" role="status"></p>
+  </section>
 </aside>
 <div id="canvas">
 <div id="map" aria-label="Karte zur Auswahl des Motivs"></div>
@@ -104,6 +124,8 @@ body { margin: 0; font-family: system-ui, sans-serif; }
   </defs>
   <rect width="100%" height="100%" fill="#14251b" opacity=".34" mask="url(#shade)"/>
   <use href="#outline" fill="none" stroke="#ee7832" stroke-width="2"/>
+  <use id="border-preview" href="#outline" fill="none" stroke="#182521" stroke-width="1"
+    visibility="hidden"/>
 </svg>
 <button type="button" class="handle" id="drag-center" aria-label="Rahmen verschieben" title="Rahmen verschieben">✥</button>
 <button type="button" class="handle" id="drag-size" aria-label="Rahmen vergrößern oder verkleinern" title="Rahmen vergrößern oder verkleinern">↘</button>
@@ -147,18 +169,44 @@ function startMap() {
   const preset = document.getElementById("preset");
   const decimals = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 3 });
 
-  function updateFrame() {
+  function shapePolygon(shape, width, height) {
+    const x = width / 2;
+    const y = height / 2;
+    if (shape === "Kreis" || shape === "Hexagon") {
+      const count = shape === "Kreis" ? 144 : 6;
+      return Array.from({length: count}, (_, i) => {
+        const angle = 2 * Math.PI * i / count;
+        return [x * Math.cos(angle), x * Math.sin(angle)];
+      });
+    }
+    if (shape === "Abgerundet") {
+      const r = Math.min(width, height) * 0.12;
+      return [[x-r,y-r],[-x+r,y-r],[-x+r,-y+r],[x-r,-y+r]].flatMap(([cx,cy], i) =>
+        Array.from({length: 13}, (_, j) => {
+          const angle = (i + j / 12) * Math.PI / 2;
+          return [cx + r * Math.cos(angle), cy + r * Math.sin(angle)];
+        })
+      );
+    }
+    return [[-x, -y], [x, -y], [x, y], [-x, y]];
+  }
+
+  function scaleFromMap() {
     const size = map.getSize();
+    const angle = format.rotation * Math.PI / 180;
+    const cos = Math.abs(Math.cos(angle));
+    const sin = Math.abs(Math.sin(angle));
+    const width = format.width * cos + format.height * sin;
+    const height = format.width * sin + format.height * cos;
+    return Math.min(size.x * 0.76 / width, size.y * 0.75 / height) / 2 ** map.getZoom();
+  }
+
+  function updateFrame() {
     const angle = format.rotation * Math.PI / 180;
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
-    const rotatedWidth = Math.abs(format.width * cos) + Math.abs(format.height * sin);
-    const rotatedHeight = Math.abs(format.width * sin) + Math.abs(format.height * cos);
     const zoomFactor = 2 ** map.getZoom();
-    if (!(worldScale > 0)) {
-      worldScale = Math.min(size.x * 0.76 / rotatedWidth, size.y * 0.75 / rotatedHeight) /
-        zoomFactor;
-    }
+    if (!(worldScale > 0)) worldScale = scaleFromMap();
     const scale = worldScale * zoomFactor;
     const width = format.width * scale;
     const height = format.height * scale;
@@ -185,30 +233,26 @@ function startMap() {
       ") rotate(" + format.rotation + ")");
     outline.innerHTML = shape;
 
-    const project = (x, y) => map.containerPointToLatLng(
-      center.add([x * cos - y * sin, x * sin + y * cos])
-    );
-    const w = squareShape ? side : width;
-    const h = format.shape === "Hexagon" ? side * Math.sqrt(3) / 2 :
-      squareShape ? side : height;
-    const groundWidth = map.distance(project(-w / 2, 0), project(w / 2, 0));
-    const groundHeight = map.distance(project(0, -h / 2), project(0, h / 2));
-    const ratio = groundWidth * 1000 / (w / scale);
+    // Measure against the selection's projected coordinates, independent
+    // of viewport zoom and Leaflet's rounding to screen pixels.
+    const worldCenter = map.project(selectionCenter, 0);
+    const shortSideMm = Math.min(format.width, format.height);
+    const widthMm = squareShape ? shortSideMm : format.width;
+    const heightMm = format.shape === "Hexagon" ? shortSideMm * Math.sqrt(3) / 2 :
+      squareShape ? shortSideMm : format.height;
+    const project = (x, y) => map.unproject(worldCenter.add([
+      worldScale * (x * cos - y * sin), worldScale * (x * sin + y * cos)
+    ]), 0);
+    const w = widthMm * scale;
+    const h = heightMm * scale;
+    const groundWidth = map.distance(project(-widthMm / 2, 0), project(widthMm / 2, 0));
+    const groundHeight = map.distance(project(0, -heightMm / 2), project(0, heightMm / 2));
+    const ratio = groundWidth * 1000 / widthMm;
     const meters = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 });
-    const outlinePoints = format.shape === "Kreis"
-      ? Array.from({length: 72}, (_, i) => {
-          const a = i * Math.PI / 36;
-          return [w / 2 * Math.cos(a), h / 2 * Math.sin(a)];
-        })
-      : format.shape === "Hexagon"
-        ? Array.from({length: 6}, (_, i) => {
-            const a = i * Math.PI / 3;
-            return [w / 2 * Math.cos(a), w / 2 * Math.sin(a)];
-          })
-        : [[-w/2, -h/2], [w/2, -h/2], [w/2, h/2], [-w/2, h/2]];
+    const outlinePoints = shapePolygon(format.shape, widthMm, heightMm);
     const bbox = L.latLngBounds(outlinePoints.map(([x, y]) => project(x, y)));
     const factor = {Kreis: Math.PI / 4, Hexagon: 0.75,
-      Abgerundet: 1 - (4 - Math.PI) * (side * 0.12) ** 2 / (w * h)}[format.shape] ?? 1;
+      Abgerundet: 1 - (4 - Math.PI) * (shortSideMm * 0.12) ** 2 / (widthMm * heightMm)}[format.shape] ?? 1;
     const area = groundWidth * groundHeight * factor / 1e6;
     const coord = selectionCenter;
     function place(handle, x, y) {
@@ -219,7 +263,7 @@ function startMap() {
     const gripX = w / 2;
     const gripY = ["Kreis", "Hexagon"].includes(format.shape) ? 0 : h / 2;
     place(sizeHandle, gripX, gripY);
-    selection = {bbox, ratio, w, h};
+    selection = {bbox, ratio, widthMm, heightMm};
     const diameter = format.shape === "Kreis" ? " · Ø " + meters.format(groundWidth) + " m" : "";
     status.textContent = tileError ? "Kartenkacheln konnten nicht vollständig geladen werden." :
       meters.format(groundWidth) + " × " + meters.format(groundHeight) + " m" + diameter +
@@ -252,9 +296,7 @@ function startMap() {
     const dy = Math.max(...v) - Math.min(...v);
     // Fitting to the inscribed rectangle keeps all corners inside curved shapes.
     const margin = {Kreis: Math.SQRT1_2, Hexagon: 0.7, Abgerundet: 0.85}[format.shape] ?? 1;
-    const widthMm = selection.w / (worldScale * 2 ** map.getZoom());
-    const heightMm = selection.h / (worldScale * 2 ** map.getZoom());
-    worldScale = Math.max(dx / widthMm, dy / heightMm) / margin;
+    worldScale = Math.max(dx / selection.widthMm, dy / selection.heightMm) / margin;
     selectionCenter = map.unproject(corners[0].add(corners[2]).divideBy(2), 0);
     commitSelection();
   }
@@ -312,7 +354,10 @@ function startMap() {
       localStorage.setItem(viewKey, JSON.stringify({
         center: [center.lat, center.lng], zoom: map.getZoom(),
         selectionCenter: [selectionCenter.lat, selectionCenter.lng], worldScale,
-        settings: Object.fromEntries(formatControls.map(id => [id, control(id).value]))
+        settings: Object.fromEntries(settingIds.map(id => {
+          const field = control(id);
+          return [id, field.type === "checkbox" ? field.checked : field.value];
+        }))
       }));
     } catch {
       // The map stays usable when browser storage is unavailable.
@@ -328,6 +373,14 @@ function startMap() {
     map.fitBounds(selection.bbox, { padding: [40, 40] });
   }
   control("show").onclick = showSelection;
+
+  control("scale-from-map").onclick = () => {
+    worldScale = scaleFromMap();
+    selectionCenter = map.getCenter();
+    preset.value = "";
+    commitSelection();
+    notice.textContent = "Rahmengröße und Maßstab aus der aktuellen Kartenansicht übernommen.";
+  };
 
   preset.onchange = () => {
     if (!preset.value) return;
@@ -347,7 +400,20 @@ function startMap() {
       ? [control("width").valueAsNumber, control("height").valueAsNumber] : sizes[paper];
     if (!custom && control("orientation").value === "Querformat") [width, height] = [height, width];
     if (!(width >= 1 && height >= 1)) return;
-    Object.assign(format, {width, height, shape: control("shape").value,
+    const marginField = control("paper-margin");
+    // Reserve at least 1 mm of drawable width and height in every format.
+    const maxMargin = (Math.min(width, height) - 1) / 2;
+    marginField.max = String(maxMargin);
+    const margin = Math.min(maxMargin, Math.max(0, marginField.valueAsNumber || 0));
+    if (marginField.value !== "" && marginField.valueAsNumber !== margin) {
+      marginField.value = String(margin);
+    }
+    const drawingWidth = width - 2 * margin;
+    const drawingHeight = height - 2 * margin;
+    control("drawing-area").textContent = "Zeichenfläche innerhalb des Rands: " +
+      decimals.format(drawingWidth) + " × " + decimals.format(drawingHeight) + " mm";
+    Object.assign(format, {paperWidth: width, paperHeight: height,
+      width: drawingWidth, height: drawingHeight, shape: control("shape").value,
       rotation: Number(control("rotation").value)});
     control("degrees").textContent = format.rotation + "°";
     control("plot-area").textContent = decimals.format(width) + " × " +
@@ -355,6 +421,128 @@ function startMap() {
     preset.value = "";
     commitSelection();
   }
+
+  // Clip actual line segments, since plotter software may ignore SVG masks.
+  function clipSegment(a, b, polygon) {
+    let enter = 0;
+    let leave = 1;
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    for (let i = 0; i < polygon.length; i++) {
+      const [x, y] = polygon[i];
+      const next = polygon[(i + 1) % polygon.length];
+      const ex = next[0] - x;
+      const ey = next[1] - y;
+      const offset = ex * (a[1] - y) - ey * (a[0] - x);
+      const slope = ex * dy - ey * dx;
+      if (Math.abs(slope) < 1e-10) {
+        if (offset < -1e-10) return null;
+        continue;
+      }
+      const t = -offset / slope;
+      if (slope > 0) enter = Math.max(enter, t);
+      else leave = Math.min(leave, t);
+      if (leave - enter <= 1e-10) return null;
+    }
+    return [[a[0] + enter * dx, a[1] + enter * dy],
+      [a[0] + leave * dx, a[1] + leave * dy]];
+  }
+
+  function roadsToSvg(ways, geometry) {
+    const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder} = geometry;
+    const paths = [];
+    for (const way of ways) {
+      if (!Array.isArray(way.geometry)) continue;
+      const points = way.geometry.map(project);
+      let commands = "";
+      let last = "";
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1];
+        const b = points[i];
+        const clipped = a && b ? clipSegment(a, b, polygon) : null;
+        if (!clipped) {
+          last = "";
+          continue;
+        }
+        const [start, end] = clipped.map(onPaper);
+        if (start === end) continue;
+        if (start !== last) commands += "M" + start;
+        commands += "L" + end;
+        last = end;
+      }
+      if (commands) paths.push('<path d="' + commands + '"/>');
+    }
+    if (!paths.length) return null;
+    const border = drawBorder ? '<path d="M' + polygon.map(onPaper).join("L") + 'Z"/>' : "";
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + paperWidth +
+      'mm" height="' + paperHeight + 'mm" viewBox="0 0 ' + paperWidth + ' ' + paperHeight + '">' +
+      '<title>Straßenkarte</title><desc>© OpenStreetMap contributors · https://www.openstreetmap.org/copyright</desc>' +
+      '<g fill="none" stroke="#181818" stroke-width="0.2" stroke-linecap="round">' +
+      paths.join("") + border + '</g></svg>';
+    return {svg, count: paths.length};
+  }
+
+  const exportButton = control("export-svg");
+  exportButton.onclick = async () => {
+    const message = control("export-status");
+    const box = selection.bbox;
+    const bounds = [box.getSouth(), box.getWest(), box.getNorth(), box.getEast()];
+    if (bounds[1] < -180 || bounds[3] > 180) {
+      message.textContent = "Der Export unterstützt derzeit Ausschnitte zwischen −180° und 180° Länge.";
+      return;
+    }
+    const {paperWidth, paperHeight, shape, rotation} = format;
+    const polygon = shapePolygon(shape, selection.widthMm, selection.heightMm);
+    const center = map.project(selectionCenter, 0);
+    const angle = rotation * Math.PI / 180;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const scale = worldScale;
+    const geometry = {
+      paperWidth, paperHeight, polygon, drawBorder: control("draw-border").checked,
+      onPaper: ([x,y]) => (x + paperWidth / 2).toFixed(3) + " " + (y + paperHeight / 2).toFixed(3),
+      project(latlng) {
+        if (!latlng || !Number.isFinite(latlng.lat) || !Number.isFinite(latlng.lon)) return null;
+        const point = map.project([latlng.lat, latlng.lon], 0);
+        const x = (point.x - center.x) / scale;
+        const y = (point.y - center.y) / scale;
+        return [x * cos + y * sin, -x * sin + y * cos];
+      }
+    };
+    exportButton.disabled = true;
+    message.textContent = "Straßen werden von OpenStreetMap geladen …";
+    try {
+      const query = '[out:json][timeout:25];way["highway"]["area"!="yes"](' +
+        bounds.join(",") + ');out geom;';
+      const response = await fetch("https://overpass-api.de/api/interpreter", {
+        method: "POST",
+        body: new URLSearchParams({data: query}),
+        signal: AbortSignal.timeout(35000)
+      });
+      if (!response.ok) throw new Error("Overpass antwortet mit HTTP " + response.status + ".");
+      const data = await response.json();
+      if (data.remark) throw new Error("Overpass konnte den Ausschnitt nicht vollständig laden.");
+      const result = roadsToSvg(data.elements, geometry);
+      if (!result) {
+        message.textContent = "Keine Straßenlinien in diesem Ausschnitt gefunden.";
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([result.svg], {type: "image/svg+xml"}));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "stadtkarte-strassen.svg";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      message.textContent = result.count + " Straßenpfade exportiert.";
+    } catch (error) {
+      message.textContent = "Export fehlgeschlagen: " + error.message +
+        " Bei Zeitüberschreitung hilft oft ein kleinerer Ausschnitt.";
+    } finally {
+      exportButton.disabled = false;
+    }
+  };
 
   function bindHandle(handle, resize) {
     let drag;
@@ -404,10 +592,23 @@ function startMap() {
     };
   }
 
-  const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation"];
+  const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation", "paper-margin"];
+  const drawingControls = ["draw-border", "clean-roads", "satellite-cover", "clear-bridges"];
+  const settingIds = [...formatControls, ...drawingControls];
+
+  function updateDrawingOptions() {
+    control("border-preview").setAttribute("visibility",
+      control("draw-border").checked ? "visible" : "hidden");
+    saveView();
+  }
+
   for (const id of formatControls) {
     if (typeof view.settings?.[id] === "string") control(id).value = view.settings[id];
     control(id).addEventListener("input", updateFormat);
+  }
+  for (const id of drawingControls) {
+    if (typeof view.settings?.[id] === "boolean") control(id).checked = view.settings[id];
+    control(id).addEventListener("change", updateDrawingOptions);
   }
   bindHandle(centerHandle, false);
   bindHandle(sizeHandle, true);
@@ -420,6 +621,7 @@ function startMap() {
     updateFrame();
   }).observe(document.getElementById("map"));
   updateFormat();
+  updateDrawingOptions();
 }
 
 if (typeof L === "undefined") {
@@ -436,10 +638,9 @@ if (typeof L === "undefined") {
 def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
     st.title("Stadtkarte für den Stiftplotter")
-    st.caption("Ziehe am mittleren Griff, um den Rahmen zu verschieben. Der äußere Griff ändert seine Größe.")
+    st.caption("Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.")
     components.html(KARTE, height=720, scrolling=True)
 
 
 if __name__ == "__main__":
     main()
-
