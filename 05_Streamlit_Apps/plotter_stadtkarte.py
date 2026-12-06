@@ -1,11 +1,11 @@
 """Start mit: python -m streamlit run plotter_stadtkarte.py"""
- 
+
 import streamlit as st
 import streamlit.components.v1 as components
- 
- 
- 
- 
+
+
+
+
 KARTE = """
 <!doctype html>
 <html lang="de">
@@ -28,7 +28,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
   width: 29px; height: 29px; border-radius: 50%; touch-action: none; }
 #drag-center { cursor: move; }
 #drag-size { cursor: nwse-resize; }
- 
+
 #map { position: absolute; inset: 0; background: #e8eee8; }
 #controls { display: flex; flex-direction: column; gap: 7px; padding: 0 4px; }
 #controls label { font-size: 13px; font-weight: 600; }
@@ -53,7 +53,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #drawing .hatch-row label { flex-direction: column; align-items: stretch; gap: 2px;
   font-weight: 400; font-size: 12px; }
 #drawing .hatch-row input[type="number"] { width: 100%; box-sizing: border-box; }
- 
+
 #controls input, #controls select, #controls button {
   font: inherit; padding: 5px 7px; border: 1px solid #aeb8b1; border-radius: 5px;
 }
@@ -229,7 +229,7 @@ const control = id => document.getElementById(id);
 const status = document.getElementById("status");
 const outline = document.getElementById("outline");
 const viewKey = "plotter-stadtkarte-view-v1";
- 
+
 function startMap() {
   let view = { center: [51.7606, 14.3346], zoom: 15 };
   try {
@@ -240,7 +240,7 @@ function startMap() {
   } catch {
     // Die Karte bleibt auch ohne Browser-Speicher bedienbar.
   }
- 
+
   const map = L.map("map", { zoomSnap: 0, zoomDelta: 0.5 }).setView(view.center, view.zoom);
   const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
@@ -258,7 +258,7 @@ function startMap() {
   const notice = document.getElementById("notice");
   const preset = document.getElementById("preset");
   const decimals = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 3 });
- 
+
   function shapePolygon(shape, width, height) {
     const x = width / 2;
     const y = height / 2;
@@ -280,7 +280,7 @@ function startMap() {
     }
     return [[-x, -y], [x, -y], [x, y], [-x, y]];
   }
- 
+
   function scaleFromMap() {
     const size = map.getSize();
     const angle = format.rotation * Math.PI / 180;
@@ -290,7 +290,7 @@ function startMap() {
     const height = format.width * sin + format.height * cos;
     return Math.min(size.x * 0.76 / width, size.y * 0.75 / height) / 2 ** map.getZoom();
   }
- 
+
   function updateFrame() {
     const angle = format.rotation * Math.PI / 180;
     const cos = Math.cos(angle);
@@ -322,7 +322,7 @@ function startMap() {
     outline.setAttribute("transform", "translate(" + center.x + " " + center.y +
       ") rotate(" + format.rotation + ")");
     outline.innerHTML = shape;
- 
+
     // Measure against the selection's projected coordinates, independent
     // of viewport zoom and Leaflet's rounding to screen pixels.
     const worldCenter = map.project(selectionCenter, 0);
@@ -361,7 +361,7 @@ function startMap() {
       coord.lng.toFixed(5) + " · 1:" + meters.format(ratio) + " · " +
       decimals.format(1000 / ratio) + " mm/m";
   }
- 
+
   function parseBounds(raw) {
     const values = raw.trim().split(/[ ,;]+/).map(Number);
     const [west, south, east, north] = values;
@@ -372,7 +372,7 @@ function startMap() {
     }
     return L.latLngBounds([south, west], [north, east]);
   }
- 
+
   function fitInFrame(bounds) {
     // Look at projected corners in the axes of the rotated drawing.
     const corners = [
@@ -390,7 +390,7 @@ function startMap() {
     selectionCenter = map.unproject(corners[0].add(corners[2]).divideBy(2), 0);
     commitSelection();
   }
- 
+
   document.getElementById("copy").onclick = async () => {
     boundsInput.value = selection.bbox.toBBoxString().split(",")
       .map(value => Number(value).toFixed(7)).join(", ");
@@ -402,7 +402,7 @@ function startMap() {
       notice.textContent = "Kartengrenzen im Feld markiert. Mit Strg+C kopieren.";
     }
   };
- 
+
   document.getElementById("paste").onclick = async () => {
     try {
       if (!boundsInput.value.trim()) {
@@ -421,7 +421,7 @@ function startMap() {
       notice.textContent = error.message;
     }
   };
- 
+
   document.getElementById("move").onclick = () => {
     try {
       selectionCenter = parseBounds(boundsInput.value).getCenter();
@@ -432,12 +432,12 @@ function startMap() {
       notice.textContent = error.message;
     }
   };
- 
+
   document.getElementById("fit").onclick = () => {
     fitInFrame(map.getBounds());
     notice.textContent = "Die bisher sichtbare Karte liegt jetzt im Auswahlrahmen.";
   };
- 
+
   function saveView() {
     const center = map.getCenter();
     try {
@@ -453,17 +453,17 @@ function startMap() {
       // The map stays usable when browser storage is unavailable.
     }
   }
- 
+
   function commitSelection() {
     updateFrame();
     saveView();
   }
- 
+
   function showSelection() {
     map.fitBounds(selection.bbox, { padding: [40, 40] });
   }
   control("show").onclick = showSelection;
- 
+
   control("scale-from-map").onclick = () => {
     worldScale = scaleFromMap();
     selectionCenter = map.getCenter();
@@ -471,14 +471,14 @@ function startMap() {
     commitSelection();
     notice.textContent = "Rahmengröße und Maßstab aus der aktuellen Kartenansicht übernommen.";
   };
- 
+
   preset.onchange = () => {
     if (!preset.value) return;
     worldScale *= Number(preset.value) / selection.ratio;
     commitSelection();
     showSelection();
   };
- 
+
   function updateFormat() {
     const sizes = {card: [100, 150], A5: [148, 210], A4: [210, 297],
       A3: [297, 420], A2: [420, 594]};
@@ -511,7 +511,7 @@ function startMap() {
     preset.value = "";
     commitSelection();
   }
- 
+
   // Clip actual line segments, since plotter software may ignore SVG masks.
   function clipSegment(a, b, polygon) {
     let enter = 0;
@@ -537,14 +537,14 @@ function startMap() {
     return [[a[0] + enter * dx, a[1] + enter * dy],
       [a[0] + leave * dx, a[1] + leave * dy]];
   }
- 
+
   const layerStyles = {
     roads: {label: "Straßen und Wege", color: "#222222"},
     buildings: {label: "Gebäude", color: "#8c5749"},
     water: {label: "Wasser", color: "#256db0"},
     green: {label: "Grünflächen", color: "#477840"}
   };
- 
+
   function lineToPath(points, polygon, onPaper) {
     let commands = "";
     let last = "";
@@ -564,7 +564,7 @@ function startMap() {
     }
     return commands;
   }
- 
+
   function hatchPaths(rings, polygon, onPaper, spacing, degrees = 45) {
     // Intersect parallel scan lines with all rings using the even-odd rule,
     // so inner rings (courtyards, islands) stay free. The angle is measured
@@ -610,7 +610,7 @@ function startMap() {
     }
     return paths;
   }
- 
+
   function layersToSvg(layers, geometry) {
     const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder, hatch, colors = {}} = geometry;
     let count = 0;
@@ -619,7 +619,7 @@ function startMap() {
       '<g id="' + id + '" inkscape:groupmode="layer" inkscape:label="' + label + '">' +
       paths.map(d => '<path d="' + d + '" fill="none" stroke="' + color +
         '" stroke-width="0.2"/>').join("") + '</g>';
- 
+
     for (const [id, {lines, areas}] of Object.entries(layers)) {
       const label = layerStyles[id].label;
       const color = colors[id] ?? layerStyles[id].color;
@@ -656,7 +656,7 @@ function startMap() {
       groups.join("") + '</svg>';
     return {svg, count};
   }
- 
+
   const layerFilters = {
     roads: [[["highway"], ["area", "!yes"]]],
     buildings: [[["building", "!no"]]],
@@ -666,7 +666,7 @@ function startMap() {
       [["landuse", "forest"]], [["landuse", "grass"]], [["landuse", "recreation_ground"]]
     ]
   };
- 
+
   function tagsMatch(tags, id) {
     return layerFilters[id].some(filter => filter.every(([key, value]) => {
       if (value === undefined) return Object.hasOwn(tags, key);
@@ -677,11 +677,11 @@ function startMap() {
       return tags[key] === value;
     }));
   }
- 
+
   function samePoint(a, b) {
     return a && b && a[0] === b[0] && a[1] === b[1];
   }
- 
+
   function joinRings(segments) {
     const remaining = segments.map(segment => segment.slice());
     const rings = [];
@@ -701,7 +701,7 @@ function startMap() {
     }
     return rings;
   }
- 
+
   function selectLayers(ways, relations, selectedLayers) {
     const layers = Object.fromEntries(selectedLayers.map(id => [id, {lines: [], areas: []}]));
     const assembledMembers = Object.fromEntries(selectedLayers.map(id => [id, new Set()]));
@@ -734,7 +734,7 @@ function startMap() {
     }
     return layers;
   }
- 
+
   function parseLayers(text, selectedLayers) {
     if (text.trimStart().startsWith("<")) {
       const doc = new DOMParser().parseFromString(text, "text/xml");
@@ -788,7 +788,7 @@ function startMap() {
       }));
     return selectLayers(ways, relations, selectedLayers);
   }
- 
+
   function overpassQuery(bounds, selectedLayers) {
     const selectors = selectedLayers.flatMap(id => layerFilters[id].map(filter => {
       const tags = filter.map(([key, value]) => {
@@ -805,14 +805,14 @@ function startMap() {
     }));
     return "[out:json][timeout:12];(" + selectors.join("") + ");out geom;";
   }
- 
+
   function osmMapUrl([south, west, north, east]) {
     // Limit these queries to small excerpts on the main OSM API.
     if ((north - south) * (east - west) > 0.02) return null;
     return "https://api.openstreetmap.org/api/0.6/map?" +
       new URLSearchParams({bbox: [west, south, east, north].join(",")});
   }
- 
+
   async function loadLayers(query, directUrl, selectedLayers, report) {
     const params = new URLSearchParams({data: query});
     const servers = [
@@ -839,7 +839,7 @@ function startMap() {
     }
     throw new Error(errors.join(" · "));
   }
- 
+
   const exportButton = control("export-svg");
   const downloadLink = control("download-svg");
   const svgSource = control("svg-source");
@@ -931,7 +931,7 @@ function startMap() {
       exportButton.disabled = false;
     }
   };
- 
+
   function bindHandle(handle, resize) {
     let drag;
     function point(event) {
@@ -979,7 +979,7 @@ function startMap() {
       commitSelection();
     };
   }
- 
+
   const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation", "paper-margin"];
   const hatchLayers = ["buildings", "water", "green"];
   const hatchControls = hatchLayers.flatMap(id =>
@@ -995,7 +995,7 @@ function startMap() {
   const drawingControls = ["draw-border", "clean-roads", "satellite-cover", "clear-bridges",
     ...Object.keys(layerStyles).map(id => "layer-" + id)];
   const settingIds = [...formatControls, ...hatchControls, ...colorControls, ...drawingControls];
- 
+
   function syncHatchFields() {
     for (const id of hatchLayers) {
       const none = control("hatch-type-" + id).value === "none";
@@ -1003,13 +1003,13 @@ function startMap() {
       control("hatch-angle-" + id).disabled = none;
     }
   }
- 
+
   function updateDrawingOptions() {
     control("border-preview").setAttribute("visibility",
       control("draw-border").checked ? "visible" : "hidden");
     saveView();
   }
- 
+
   for (const id of formatControls) {
     if (typeof view.settings?.[id] === "string") control(id).value = view.settings[id];
     control(id).addEventListener("input", updateFormat);
@@ -1057,7 +1057,7 @@ function startMap() {
   updateFormat();
   updateDrawingOptions();
 }
- 
+
 if (typeof L === "undefined") {
   status.textContent = "Die Kartenbibliothek konnte nicht geladen werden.";
 } else {
@@ -1067,16 +1067,15 @@ if (typeof L === "undefined") {
 </body>
 </html>
 """
- 
- 
+
+
 def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
     st.title("Stadtkarte für den Stiftplotter")
     st.caption("Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.")
     st.caption("App-Stand 22 · Kartenbasis v9")
     components.html(KARTE, height=720, scrolling=True)
- 
- 
+
+
 if __name__ == "__main__":
     main()
- 
