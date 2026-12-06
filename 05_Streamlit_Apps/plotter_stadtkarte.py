@@ -487,31 +487,68 @@ function startMap() {
     return {svg, count: paths.length};
   }
 
-  async function loadRoads(query, report) {
-    const servers = ["https://overpass-api.de/api/interpreter",
-      "https://overpass.private.coffee/api/interpreter"];
+  function parseRoads(text) {
+    if (text.trimStart().startsWith("<")) {
+      const doc = new DOMParser().parseFromString(text, "text/xml");
+      const osm = doc.documentElement;
+      if (osm.localName !== "osm" || doc.querySelector("parsererror")) {
+        throw new Error("Server lieferte eine Webseite oder ungültiges OSM-XML");
+      }
+      const nodes = new Map(Array.from(osm.querySelectorAll("node[id][lat][lon]"), node =>
+        [node.getAttribute("id"), {
+          lat: Number(node.getAttribute("lat")), lon: Number(node.getAttribute("lon"))
+        }]
+      ));
+      return Array.from(osm.querySelectorAll("way"))
+        .filter(way => way.querySelector('tag[k="highway"]') &&
+          !way.querySelector('tag[k="area"][v="yes"]'))
+        .map(way => ({geometry: Array.from(way.querySelectorAll("nd[ref]"),
+          ref => nodes.get(ref.getAttribute("ref")))}));
+    }
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error("Antwort enthält weder Overpass-JSON noch OSM-XML");
+    }
+    if (data?.remark) throw new Error("Abfrage unvollständig");
+    if (!Array.isArray(data?.elements)) throw new Error("Keine Overpass-Elemente gefunden");
+    return data.elements.filter(element => element?.type === "way" &&
+      element.tags?.highway && element.tags.area !== "yes" && Array.isArray(element.geometry));
+  }
+
+  function osmMapUrl([south, west, north, east]) {
+    // Limit these queries to small excerpts on the main OSM API.
+    if ((north - south) * (east - west) > 0.02) return null;
+    return "https://api.openstreetmap.org/api/0.6/map?" +
+      new URLSearchParams({bbox: [west, south, east, north].join(",")});
+  }
+
+  async function loadRoads(query, directUrl, report) {
+    const params = new URLSearchParams({data: query});
+    const servers = [
+      ["Overpass", "https://overpass-api.de/api/interpreter?" + params],
+      ["Private.coffee", "https://overpass.private.coffee/api/interpreter?" + params]
+    ];
+    if (directUrl) servers.unshift(["OpenStreetMap", directUrl]);
     const errors = [];
-    for (const [index, server] of servers.entries()) {
-      report("Lade Straßen · Server " + (index + 1) + " von " + servers.length + " …");
+    for (const [name, url] of servers) {
+      report("Lade Straßen · " + name + " …");
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 15000);
       try {
-        const response = await fetch(server + "?" + new URLSearchParams({data: query}), {
-          signal: controller.signal
-        });
+        const response = await fetch(url, {signal: controller.signal});
         if (!response.ok) throw new Error("HTTP " + response.status);
-        const data = await response.json();
-        if (data.remark) throw new Error("Abfrage unvollständig");
-        if (!Array.isArray(data.elements)) throw new Error("Ungültige Serverantwort");
-        return data.elements;
+        return parseRoads(await response.text());
       } catch (error) {
-        errors.push(controller.signal.aborted ? "Zeitlimit" :
-          error instanceof TypeError ? "Netzwerkzugriff fehlgeschlagen" : error.message);
+        const detail = controller.signal.aborted ? "Zeitlimit" :
+          error instanceof TypeError ? "Netzwerkzugriff fehlgeschlagen" : error.message;
+        errors.push(name + ": " + detail);
       } finally {
         clearTimeout(timeout);
       }
     }
-    throw new Error(errors.join(" / "));
+    throw new Error(errors.join(" · "));
   }
 
   const exportButton = control("export-svg");
@@ -538,6 +575,7 @@ function startMap() {
       message.textContent = "Der Export unterstützt derzeit Ausschnitte zwischen −180° und 180° Länge.";
       return;
     }
+    const directUrl = osmMapUrl(bounds);
     const {paperWidth, paperHeight, shape, rotation} = format;
     const polygon = shapePolygon(shape, selection.widthMm, selection.heightMm);
     const center = map.project(selectionCenter, 0);
@@ -560,7 +598,7 @@ function startMap() {
     try {
       const query = '[out:json][timeout:12];way["highway"]["area"!="yes"](' +
         bounds.join(",") + ');out geom;';
-      const ways = await loadRoads(query, text => { message.textContent = text; });
+      const ways = await loadRoads(query, directUrl, text => { message.textContent = text; });
       const result = roadsToSvg(ways, geometry);
       if (!result) {
         message.textContent = "Keine Straßenlinien in diesem Ausschnitt gefunden.";
@@ -573,8 +611,7 @@ function startMap() {
       svgSource.hidden = false;
       message.textContent = result.count + " Straßenpfade bereit.";
     } catch (error) {
-      message.textContent = "Export fehlgeschlagen: " + error.message +
-        " Bei Zeitüberschreitung hilft oft ein kleinerer Ausschnitt.";
+      message.textContent = "Export fehlgeschlagen · " + error.message;
     } finally {
       exportButton.disabled = false;
     }
