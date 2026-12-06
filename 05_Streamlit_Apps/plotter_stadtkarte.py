@@ -2,6 +2,7 @@
 
 from base64 import b64decode
 from gzip import decompress
+from hashlib import sha256
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -1515,8 +1516,12 @@ LEAFLET_ASSETS = {
 }
 
 
+APP_STAND = "15"
+COMPONENT_REVISION = sha256((APP_STAND + KARTE).encode("utf-8")).hexdigest()[:12]
+
+
 @st.cache_resource
-def map_component():
+def map_component(revision):
     directory = TemporaryDirectory(prefix="plotter-stadtkarte-")
     root = Path(directory.name)
     (root / "index.html").write_text(KARTE, encoding="utf-8")
@@ -1524,7 +1529,7 @@ def map_component():
         asset = root / filename
         asset.parent.mkdir(parents=True, exist_ok=True)
         asset.write_bytes(decompress(b64decode(payload)))
-    component = components.declare_component("plotter_map", path=directory.name)
+    component = components.declare_component(f"plotter_map_{revision}", path=directory.name)
     return directory, component
 
 
@@ -1645,20 +1650,43 @@ def load_layers(bounds, layers):
     raise RuntimeError(" · ".join(errors))
 
 
+def export_result(event):
+    # Older, already open map components only send bounds and expect raw JSON.
+    legacy = "layers" not in event
+    requested = ["roads"] if legacy else event["layers"]
+    layers = load_layers(event.get("bounds"), requested)
+    result = {"id": event["id"], "layers": layers}
+    if legacy:
+        result["text"] = json.dumps({"elements": [
+            {
+                "type": "way",
+                "tags": {"highway": "road"},
+                "geometry": [
+                    {"lat": point[0], "lon": point[1]} if point is not None else None
+                    for point in line
+                ],
+            }
+            for line in layers["roads"]
+        ]})
+    return result
+
+
 def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
     st.title("Stadtkarte für den Stiftplotter")
     st.caption("Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.")
-    _, component = map_component()
-    result = st.session_state.get("plotter_road_result")
-    event = component(result=result, key="plotter_map", default=None)
+    st.caption(f"App-Stand {APP_STAND} · {COMPONENT_REVISION}")
+    _, component = map_component(COMPONENT_REVISION)
+    result_key = f"plotter_road_result_{COMPONENT_REVISION}"
+    result = st.session_state.get(result_key)
+    event = component(result=result, key=f"plotter_map_{COMPONENT_REVISION}", default=None)
     if not isinstance(event, dict) or not event.get("id") or (result and result["id"] == event["id"]):
         return
     try:
-        result = {"id": event["id"], "layers": load_layers(event.get("bounds"), event.get("layers"))}
+        result = export_result(event)
     except (ValueError, RuntimeError) as error:
         result = {"id": event["id"], "error": str(error)}
-    st.session_state.plotter_road_result = result
+    st.session_state[result_key] = result
     st.rerun()
 
 
