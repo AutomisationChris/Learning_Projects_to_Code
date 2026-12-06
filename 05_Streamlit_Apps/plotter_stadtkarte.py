@@ -1,19 +1,10 @@
 """Start mit: python -m streamlit run plotter_stadtkarte.py"""
 
-import json
-
 import streamlit as st
 import streamlit.components.v1 as components
 
 
-FORMATE = {
-    "Karte": (100, 150),
-    "A5": (148, 210),
-    "A4": (210, 297),
-    "A3": (297, 420),
-    "A2": (420, 594),
-    "Benutzerdefiniert": None,
-}
+
 
 KARTE = """
 <!doctype html>
@@ -23,13 +14,35 @@ KARTE = """
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 body { margin: 0; font-family: system-ui, sans-serif; }
-#canvas { position: relative; height: 515px; overflow: hidden; }
+#workspace { display: grid; grid-template-columns: minmax(185px, 250px) minmax(0, 1fr);
+  gap: 14px; align-items: start; }
+#canvas { position: relative; height: 660px; overflow: hidden; }
+#controls { max-height: 660px; overflow-y: auto; }
+@media (max-width: 550px) {
+  #workspace { grid-template-columns: 1fr; }
+  #controls { max-height: none; }
+  #canvas { height: 480px; }
+}
+.handle { position: absolute; z-index: 490; transform: translate(-50%, -50%);
+  color: #382015; background: #fff3e9; border: 2px solid #ee7832;
+  width: 29px; height: 29px; border-radius: 50%; touch-action: none; }
+#drag-center { cursor: move; }
+#drag-size { cursor: nwse-resize; }
+
 #map { position: absolute; inset: 0; background: #e8eee8; }
-#controls { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; align-items: center; }
+#controls { display: flex; flex-direction: column; gap: 7px; padding: 0 4px; }
+#controls label { font-size: 13px; font-weight: 600; }
+#controls h2 { font-size: 17px; margin: 5px 0 0; }
+#controls small { color: #526055; }
+#custom-size { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+#custom-size[hidden] { display: none; }
+#custom-size input { width: 100%; box-sizing: border-box; }
+#plot-area { font-weight: 700; }
+
 #controls input, #controls select, #controls button {
   font: inherit; padding: 5px 7px; border: 1px solid #aeb8b1; border-radius: 5px;
 }
-#bounds { flex: 1 1 220px; min-width: 100px; }
+#bounds { width: 100%; box-sizing: border-box; }
 #notice { font-size: 13px; margin: 0; }
 #frame { position: absolute; inset: 0; width: 100%; height: 100%;
   pointer-events: none; z-index: 450; }
@@ -41,6 +54,44 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 </style>
 </head>
 <body>
+<div id="workspace">
+<aside id="controls" aria-label="Plot-Einstellungen">
+  <h2>Plotformat</h2>
+  <label for="paper">Format</label>
+  <select id="paper">
+    <option value="card">Karte</option><option>A5</option><option>A4</option>
+    <option>A3</option><option>A2</option><option value="custom">Benutzerdefiniert</option>
+  </select>
+  <label for="orientation">Ausrichtung</label>
+  <select id="orientation"><option>Querformat</option><option>Hochformat</option></select>
+  <div id="custom-size" hidden>
+    <label>Breite (mm)<input type="number" id="width" min="1" value="150"></label>
+    <label>Höhe (mm)<input type="number" id="height" min="1" value="100"></label>
+  </div>
+  <label for="shape">Form</label>
+  <select id="shape"><option>Rechteck</option><option>Abgerundet</option>
+    <option>Kreis</option><option>Quadrat</option><option>Hexagon</option></select>
+  <label for="rotation">Kartendrehung · <output id="degrees">0°</output></label>
+  <input type="range" id="rotation" min="0" max="359" value="0">
+  <div id="plot-area"></div>
+  <small>Benötigte Plotfläche · Breite × Höhe</small>
+  <h2>Kartenausschnitt</h2>
+  <input id="bounds" placeholder="West, Süd, Ost, Nord" aria-label="Kartengrenzen">
+  <button id="copy">Grenzen kopieren</button>
+  <button id="paste">Grenzen einfügen</button>
+  <button id="move" title="Auf eingegebene Grenzen zentrieren, Zoom beibehalten">Zu Grenzen verschieben</button>
+  <button id="fit">Sichtbare Karte einpassen</button>
+  <button id="show">Rahmen auf Karte zeigen</button>
+  <p id="notice" role="status"></p>
+  <h2>Maßstab</h2>
+  <label for="preset">Voreinstellung</label>
+  <select id="preset">
+    <option value="">Aus Karte</option>
+    <option value="5000">1:5.000</option><option value="10000">1:10.000</option>
+    <option value="14286">1:14.286</option><option value="25000">1:25.000</option>
+    <option value="50000">1:50.000</option>
+  </select>
+</aside>
 <div id="canvas">
 <div id="map" aria-label="Karte zur Auswahl des Motivs"></div>
 <svg id="frame" aria-hidden="true">
@@ -54,26 +105,15 @@ body { margin: 0; font-family: system-ui, sans-serif; }
   <rect width="100%" height="100%" fill="#14251b" opacity=".34" mask="url(#shade)"/>
   <use href="#outline" fill="none" stroke="#ee7832" stroke-width="2"/>
 </svg>
+<button type="button" class="handle" id="drag-center" aria-label="Rahmen verschieben" title="Rahmen verschieben">✥</button>
+<button type="button" class="handle" id="drag-size" aria-label="Rahmen vergrößern oder verkleinern" title="Rahmen vergrößern oder verkleinern">↘</button>
 <div id="status">Karte wird geladen …</div>
 </div>
-<div id="controls">
-  <input id="bounds" placeholder="West, Süd, Ost, Nord" aria-label="Kartengrenzen">
-  <button id="copy">Grenzen kopieren</button>
-  <button id="paste">Grenzen einfügen</button>
-  <button id="move" title="Auf eingegebene Grenzen zentrieren, Zoom beibehalten">Zu Grenzen verschieben</button>
-  <button id="fit">Sichtbare Karte einpassen</button>
-  <label for="preset">Maßstab</label>
-  <select id="preset">
-    <option value="">Aus Karte</option>
-    <option value="5000">1:5.000</option><option value="10000">1:10.000</option>
-    <option value="14286">1:14.286</option><option value="25000">1:25.000</option>
-    <option value="50000">1:50.000</option>
-  </select>
 </div>
-<p id="notice" role="status"></p>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const format = __FORMAT__;
+const format = {width: 150, height: 100, shape: "Rechteck", rotation: 0};
+const control = id => document.getElementById(id);
 const status = document.getElementById("status");
 const outline = document.getElementById("outline");
 const viewKey = "plotter-stadtkarte-view-v1";
@@ -96,6 +136,12 @@ function startMap() {
   }).addTo(map);
   let tileError = false;
   let selection;
+  // Position and scale in Leaflet's zoom-0 projection. Zooming the map
+  // changes their screen position only.
+  let selectionCenter = view.selectionCenter ? L.latLng(view.selectionCenter) : map.getCenter();
+  let worldScale = view.worldScale;
+  const centerHandle = control("drag-center");
+  const sizeHandle = control("drag-size");
   const boundsInput = document.getElementById("bounds");
   const notice = document.getElementById("notice");
   const preset = document.getElementById("preset");
@@ -108,7 +154,12 @@ function startMap() {
     const sin = Math.sin(angle);
     const rotatedWidth = Math.abs(format.width * cos) + Math.abs(format.height * sin);
     const rotatedHeight = Math.abs(format.width * sin) + Math.abs(format.height * cos);
-    const scale = Math.min(size.x * 0.76 / rotatedWidth, size.y * 0.75 / rotatedHeight);
+    const zoomFactor = 2 ** map.getZoom();
+    if (!(worldScale > 0)) {
+      worldScale = Math.min(size.x * 0.76 / rotatedWidth, size.y * 0.75 / rotatedHeight) /
+        zoomFactor;
+    }
+    const scale = worldScale * zoomFactor;
     const width = format.width * scale;
     const height = format.height * scale;
     const side = Math.min(width, height);
@@ -129,7 +180,7 @@ function startMap() {
       shape = '<rect x="' + -w / 2 + '" y="' + -h / 2 + '" width="' + w +
         '" height="' + h + '" rx="' + radius + '"/>';
     }
-    const center = size.divideBy(2);
+    const center = map.latLngToContainerPoint(selectionCenter);
     outline.setAttribute("transform", "translate(" + center.x + " " + center.y +
       ") rotate(" + format.rotation + ")");
     outline.innerHTML = shape;
@@ -159,7 +210,15 @@ function startMap() {
     const factor = {Kreis: Math.PI / 4, Hexagon: 0.75,
       Abgerundet: 1 - (4 - Math.PI) * (side * 0.12) ** 2 / (w * h)}[format.shape] ?? 1;
     const area = groundWidth * groundHeight * factor / 1e6;
-    const coord = map.getCenter();
+    const coord = selectionCenter;
+    function place(handle, x, y) {
+      handle.style.left = (center.x + x * cos - y * sin) + "px";
+      handle.style.top = (center.y + x * sin + y * cos) + "px";
+    }
+    place(centerHandle, 0, 0);
+    const gripX = w / 2;
+    const gripY = ["Kreis", "Hexagon"].includes(format.shape) ? 0 : h / 2;
+    place(sizeHandle, gripX, gripY);
     selection = {bbox, ratio, w, h};
     const diameter = format.shape === "Kreis" ? " · Ø " + meters.format(groundWidth) + " m" : "";
     status.textContent = tileError ? "Kartenkacheln konnten nicht vollständig geladen werden." :
@@ -193,9 +252,11 @@ function startMap() {
     const dy = Math.max(...v) - Math.min(...v);
     // Fitting to the inscribed rectangle keeps all corners inside curved shapes.
     const margin = {Kreis: Math.SQRT1_2, Hexagon: 0.7, Abgerundet: 0.85}[format.shape] ?? 1;
-    const zoom = Math.log2(margin * Math.min(selection.w / dx, selection.h / dy));
-    const center = corners[0].add(corners[2]).divideBy(2);
-    map.setView(map.unproject(center, 0), zoom);
+    const widthMm = selection.w / (worldScale * 2 ** map.getZoom());
+    const heightMm = selection.h / (worldScale * 2 ** map.getZoom());
+    worldScale = Math.max(dx / widthMm, dy / heightMm) / margin;
+    selectionCenter = map.unproject(corners[0].add(corners[2]).divideBy(2), 0);
+    commitSelection();
   }
 
   document.getElementById("copy").onclick = async () => {
@@ -222,6 +283,7 @@ function startMap() {
         }
       }
       fitInFrame(parseBounds(boundsInput.value));
+      showSelection();
       notice.textContent = "Kartengrenzen eingepasst.";
     } catch (error) {
       notice.textContent = error.message;
@@ -230,7 +292,9 @@ function startMap() {
 
   document.getElementById("move").onclick = () => {
     try {
-      map.panTo(parseBounds(boundsInput.value).getCenter());
+      selectionCenter = parseBounds(boundsInput.value).getCenter();
+      commitSelection();
+      map.panTo(selectionCenter);
       notice.textContent = "Ausschnitt auf die eingegebenen Grenzen zentriert.";
     } catch (error) {
       notice.textContent = error.message;
@@ -242,31 +306,120 @@ function startMap() {
     notice.textContent = "Die bisher sichtbare Karte liegt jetzt im Auswahlrahmen.";
   };
 
-  preset.onchange = () => {
-    if (!preset.value) return;
-    const zoom = map.getZoom() + Math.log2(selection.ratio / Number(preset.value));
-    map.setZoom(zoom);
-  };
-
-  tiles.on("loading", () => { tileError = false; });
-  tiles.on("tileerror", () => { tileError = true; updateFrame(); });
-  map.on("zoomend", () => { preset.value = ""; });
-  map.on("moveend zoomend", () => {
+  function saveView() {
     const center = map.getCenter();
     try {
       localStorage.setItem(viewKey, JSON.stringify({
-        center: [center.lat, center.lng], zoom: map.getZoom()
+        center: [center.lat, center.lng], zoom: map.getZoom(),
+        selectionCenter: [selectionCenter.lat, selectionCenter.lng], worldScale,
+        settings: Object.fromEntries(formatControls.map(id => [id, control(id).value]))
       }));
     } catch {
-      // Das Format bleibt unabhängig vom Kartenspeicher einstellbar.
+      // The map stays usable when browser storage is unavailable.
     }
+  }
+
+  function commitSelection() {
     updateFrame();
-  });
+    saveView();
+  }
+
+  function showSelection() {
+    map.fitBounds(selection.bbox, { padding: [40, 40] });
+  }
+  control("show").onclick = showSelection;
+
+  preset.onchange = () => {
+    if (!preset.value) return;
+    worldScale *= Number(preset.value) / selection.ratio;
+    commitSelection();
+    showSelection();
+  };
+
+  function updateFormat() {
+    const sizes = {card: [100, 150], A5: [148, 210], A4: [210, 297],
+      A3: [297, 420], A2: [420, 594]};
+    const paper = control("paper").value;
+    const custom = paper === "custom";
+    control("custom-size").hidden = !custom;
+    control("orientation").disabled = custom;
+    let [width, height] = custom
+      ? [control("width").valueAsNumber, control("height").valueAsNumber] : sizes[paper];
+    if (!custom && control("orientation").value === "Querformat") [width, height] = [height, width];
+    if (!(width >= 1 && height >= 1)) return;
+    Object.assign(format, {width, height, shape: control("shape").value,
+      rotation: Number(control("rotation").value)});
+    control("degrees").textContent = format.rotation + "°";
+    control("plot-area").textContent = decimals.format(width) + " × " +
+      decimals.format(height) + " mm";
+    preset.value = "";
+    commitSelection();
+  }
+
+  function bindHandle(handle, resize) {
+    let drag;
+    function point(event) {
+      const area = document.getElementById("map").getBoundingClientRect();
+      return L.point(event.clientX - area.left, event.clientY - area.top);
+    }
+    handle.onpointerdown = event => {
+      if (event.button !== 0 || drag) return;
+      const center = map.latLngToContainerPoint(selectionCenter);
+      const pointer = point(event);
+      drag = {id: event.pointerId, center, pointer, scale: worldScale};
+      handle.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    };
+    handle.onpointermove = event => {
+      if (!drag || drag.id !== event.pointerId) return;
+      const pointer = point(event);
+      if (resize) {
+        const original = Math.max(1, drag.center.distanceTo(drag.pointer));
+        worldScale = drag.scale * Math.max(14, drag.center.distanceTo(pointer)) / original;
+        preset.value = "";
+      } else {
+        const projected = drag.center.add(pointer.subtract(drag.pointer));
+        selectionCenter = map.containerPointToLatLng(projected);
+      }
+      updateFrame();
+    };
+    handle.onlostpointercapture = () => {
+      drag = null;
+      saveView();
+    };
+    handle.onkeydown = event => {
+      const offsets = {ArrowLeft: [-5, 0], ArrowRight: [5, 0],
+        ArrowUp: [0, -5], ArrowDown: [0, 5]};
+      if (!(event.key in offsets)) return;
+      event.preventDefault();
+      if (resize) {
+        worldScale *= ["ArrowLeft", "ArrowDown"].includes(event.key) ? 1 / 1.05 : 1.05;
+        preset.value = "";
+      } else {
+        selectionCenter = map.containerPointToLatLng(
+          map.latLngToContainerPoint(selectionCenter).add(offsets[event.key])
+        );
+      }
+      commitSelection();
+    };
+  }
+
+  const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation"];
+  for (const id of formatControls) {
+    if (typeof view.settings?.[id] === "string") control(id).value = view.settings[id];
+    control(id).addEventListener("input", updateFormat);
+  }
+  bindHandle(centerHandle, false);
+  bindHandle(sizeHandle, true);
+  tiles.on("loading", () => { tileError = false; });
+  tiles.on("tileerror", () => { tileError = true; updateFrame(); });
+  map.on("move zoom", updateFrame);
+  map.on("moveend zoomend", saveView);
   new ResizeObserver(() => {
     map.invalidateSize({ pan: false });
     updateFrame();
   }).observe(document.getElementById("map"));
-  updateFrame();
+  updateFormat();
 }
 
 if (typeof L === "undefined") {
@@ -280,35 +433,11 @@ if (typeof L === "undefined") {
 """
 
 
-def format_mm(value):
-    return f"{value:g}".replace(".", ",")
-
-
 def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
-    with st.sidebar:
-        st.header("Plotformat")
-        papier = st.selectbox("Format", list(FORMATE))
-        if papier == "Benutzerdefiniert":
-            breite = st.number_input("Breite (mm)", min_value=1.0, value=150.0)
-            hoehe = st.number_input("Höhe (mm)", min_value=1.0, value=100.0)
-        else:
-            breite, hoehe = FORMATE[papier]
-            ausrichtung = st.radio("Ausrichtung", ["Querformat", "Hochformat"])
-            if ausrichtung == "Querformat":
-                breite, hoehe = hoehe, breite
-        form = st.selectbox("Form", ["Rechteck", "Abgerundet", "Kreis", "Quadrat", "Hexagon"])
-        drehung = st.slider("Kartendrehung (°)", 0, 359, 0,
-                            help="Dreht den Auswahlrahmen im Uhrzeigersinn gegen Norden.")
-        st.metric("Benötigte Plotfläche", f"{format_mm(breite)} × {format_mm(hoehe)} mm")
-        st.caption("Breite × Höhe · Vergleiche die Maße mit deinem nutzbaren Verfahrbereich.")
-        if form in ("Kreis", "Quadrat", "Hexagon"):
-            st.caption("Die Form sitzt mittig im Format. Die kürzere Seite begrenzt ihre Größe.")
-
     st.title("Stadtkarte für den Stiftplotter")
-    st.caption("Verschiebe und zoome die Karte, bis dein Motiv im orangefarbenen Rahmen liegt.")
-    format_json = json.dumps({"width": breite, "height": hoehe, "shape": form, "rotation": drehung})
-    components.html(KARTE.replace("__FORMAT__", format_json), height=650)
+    st.caption("Ziehe am mittleren Griff, um den Rahmen zu verschieben. Der äußere Griff ändert seine Größe.")
+    components.html(KARTE, height=720, scrolling=True)
 
 
 if __name__ == "__main__":
