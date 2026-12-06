@@ -23,7 +23,14 @@ KARTE = """
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 body { margin: 0; font-family: system-ui, sans-serif; }
+#canvas { position: relative; height: 515px; overflow: hidden; }
 #map { position: absolute; inset: 0; background: #e8eee8; }
+#controls { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; align-items: center; }
+#controls input, #controls select, #controls button {
+  font: inherit; padding: 5px 7px; border: 1px solid #aeb8b1; border-radius: 5px;
+}
+#bounds { flex: 1 1 220px; min-width: 100px; }
+#notice { font-size: 13px; margin: 0; }
 #frame { position: absolute; inset: 0; width: 100%; height: 100%;
   pointer-events: none; z-index: 450; }
 #status {
@@ -34,6 +41,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 </style>
 </head>
 <body>
+<div id="canvas">
 <div id="map" aria-label="Karte zur Auswahl des Motivs"></div>
 <svg id="frame" aria-hidden="true">
   <defs>
@@ -47,6 +55,22 @@ body { margin: 0; font-family: system-ui, sans-serif; }
   <use href="#outline" fill="none" stroke="#ee7832" stroke-width="2"/>
 </svg>
 <div id="status">Karte wird geladen …</div>
+</div>
+<div id="controls">
+  <input id="bounds" placeholder="West, Süd, Ost, Nord" aria-label="Kartengrenzen">
+  <button id="copy">Grenzen kopieren</button>
+  <button id="paste">Grenzen einfügen</button>
+  <button id="move" title="Auf eingegebene Grenzen zentrieren, Zoom beibehalten">Zu Grenzen verschieben</button>
+  <button id="fit">Sichtbare Karte einpassen</button>
+  <label for="preset">Maßstab</label>
+  <select id="preset">
+    <option value="">Aus Karte</option>
+    <option value="5000">1:5.000</option><option value="10000">1:10.000</option>
+    <option value="14286">1:14.286</option><option value="25000">1:25.000</option>
+    <option value="50000">1:50.000</option>
+  </select>
+</div>
+<p id="notice" role="status"></p>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const format = __FORMAT__;
@@ -65,12 +89,17 @@ function startMap() {
     // Die Karte bleibt auch ohne Browser-Speicher bedienbar.
   }
 
-  const map = L.map("map").setView(view.center, view.zoom);
+  const map = L.map("map", { zoomSnap: 0, zoomDelta: 0.5 }).setView(view.center, view.zoom);
   const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
   }).addTo(map);
   let tileError = false;
+  let selection;
+  const boundsInput = document.getElementById("bounds");
+  const notice = document.getElementById("notice");
+  const preset = document.getElementById("preset");
+  const decimals = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 3 });
 
   function updateFrame() {
     const size = map.getSize();
@@ -115,13 +144,113 @@ function startMap() {
     const groundHeight = map.distance(project(0, -h / 2), project(0, h / 2));
     const ratio = groundWidth * 1000 / (w / scale);
     const meters = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 });
+    const outlinePoints = format.shape === "Kreis"
+      ? Array.from({length: 72}, (_, i) => {
+          const a = i * Math.PI / 36;
+          return [w / 2 * Math.cos(a), h / 2 * Math.sin(a)];
+        })
+      : format.shape === "Hexagon"
+        ? Array.from({length: 6}, (_, i) => {
+            const a = i * Math.PI / 3;
+            return [w / 2 * Math.cos(a), w / 2 * Math.sin(a)];
+          })
+        : [[-w/2, -h/2], [w/2, -h/2], [w/2, h/2], [-w/2, h/2]];
+    const bbox = L.latLngBounds(outlinePoints.map(([x, y]) => project(x, y)));
+    const factor = {Kreis: Math.PI / 4, Hexagon: 0.75,
+      Abgerundet: 1 - (4 - Math.PI) * (side * 0.12) ** 2 / (w * h)}[format.shape] ?? 1;
+    const area = groundWidth * groundHeight * factor / 1e6;
+    const coord = map.getCenter();
+    selection = {bbox, ratio, w, h};
+    const diameter = format.shape === "Kreis" ? " · Ø " + meters.format(groundWidth) + " m" : "";
     status.textContent = tileError ? "Kartenkacheln konnten nicht vollständig geladen werden." :
-      "Ausschnitt ca. " + meters.format(groundWidth) + " × " +
-      meters.format(groundHeight) + " m · Maßstab ca. 1:" + meters.format(ratio);
+      meters.format(groundWidth) + " × " + meters.format(groundHeight) + " m" + diameter +
+      " · ca. " + decimals.format(area) + " km² · " + coord.lat.toFixed(5) + ", " +
+      coord.lng.toFixed(5) + " · 1:" + meters.format(ratio) + " · " +
+      decimals.format(1000 / ratio) + " mm/m";
   }
+
+  function parseBounds(raw) {
+    const values = raw.trim().split(/[ ,;]+/).map(Number);
+    const [west, south, east, north] = values;
+    if (values.length !== 4 || !values.every(Number.isFinite) ||
+        west < -180 || east > 180 || south < -85 || north > 85 ||
+        west >= east || south >= north) {
+      throw new Error("Vier Werte eingeben: West, Süd, Ost, Nord. Dezimalstellen mit Punkt.");
+    }
+    return L.latLngBounds([south, west], [north, east]);
+  }
+
+  function fitInFrame(bounds) {
+    // Look at projected corners in the axes of the rotated drawing.
+    const corners = [
+      bounds.getNorthWest(), bounds.getNorthEast(),
+      bounds.getSouthEast(), bounds.getSouthWest()
+    ].map(point => map.project(point, 0));
+    const a = format.rotation * Math.PI / 180;
+    const u = corners.map(p => p.x * Math.cos(a) + p.y * Math.sin(a));
+    const v = corners.map(p => -p.x * Math.sin(a) + p.y * Math.cos(a));
+    const dx = Math.max(...u) - Math.min(...u);
+    const dy = Math.max(...v) - Math.min(...v);
+    // Fitting to the inscribed rectangle keeps all corners inside curved shapes.
+    const margin = {Kreis: Math.SQRT1_2, Hexagon: 0.7, Abgerundet: 0.85}[format.shape] ?? 1;
+    const zoom = Math.log2(margin * Math.min(selection.w / dx, selection.h / dy));
+    const center = corners[0].add(corners[2]).divideBy(2);
+    map.setView(map.unproject(center, 0), zoom);
+  }
+
+  document.getElementById("copy").onclick = async () => {
+    boundsInput.value = selection.bbox.toBBoxString().split(",")
+      .map(value => Number(value).toFixed(7)).join(", ");
+    boundsInput.select();
+    try {
+      await navigator.clipboard.writeText(boundsInput.value);
+      notice.textContent = "Kartengrenzen kopiert.";
+    } catch {
+      notice.textContent = "Kartengrenzen im Feld markiert. Mit Strg+C kopieren.";
+    }
+  };
+
+  document.getElementById("paste").onclick = async () => {
+    try {
+      if (!boundsInput.value.trim()) {
+        try {
+          boundsInput.value = await navigator.clipboard.readText();
+        } catch {
+          boundsInput.focus();
+          notice.textContent = "Kartengrenzen mit Strg+V ins Feld einfügen.";
+          return;
+        }
+      }
+      fitInFrame(parseBounds(boundsInput.value));
+      notice.textContent = "Kartengrenzen eingepasst.";
+    } catch (error) {
+      notice.textContent = error.message;
+    }
+  };
+
+  document.getElementById("move").onclick = () => {
+    try {
+      map.panTo(parseBounds(boundsInput.value).getCenter());
+      notice.textContent = "Ausschnitt auf die eingegebenen Grenzen zentriert.";
+    } catch (error) {
+      notice.textContent = error.message;
+    }
+  };
+
+  document.getElementById("fit").onclick = () => {
+    fitInFrame(map.getBounds());
+    notice.textContent = "Die bisher sichtbare Karte liegt jetzt im Auswahlrahmen.";
+  };
+
+  preset.onchange = () => {
+    if (!preset.value) return;
+    const zoom = map.getZoom() + Math.log2(selection.ratio / Number(preset.value));
+    map.setZoom(zoom);
+  };
 
   tiles.on("loading", () => { tileError = false; });
   tiles.on("tileerror", () => { tileError = true; updateFrame(); });
+  map.on("zoomend", () => { preset.value = ""; });
   map.on("moveend zoomend", () => {
     const center = map.getCenter();
     try {
@@ -179,7 +308,7 @@ def main():
     st.title("Stadtkarte für den Stiftplotter")
     st.caption("Verschiebe und zoome die Karte, bis dein Motiv im orangefarbenen Rahmen liegt.")
     format_json = json.dumps({"width": breite, "height": hoehe, "shape": form, "rotation": drehung})
-    components.html(KARTE.replace("__FORMAT__", format_json), height=620)
+    components.html(KARTE.replace("__FORMAT__", format_json), height=650)
 
 
 if __name__ == "__main__":
