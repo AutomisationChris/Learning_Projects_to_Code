@@ -123,6 +123,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     <small>„Straßennetz vereinfachen“ und „Landnutzung aus Satellitendaten“ sind für spätere Schritte vorgemerkt. Die Brückenoption wirkt auf die Wasserschraffur.</small>
     <h2>SVG-Ebenen</h2>
     <label><input id="layer-roads" type="checkbox" checked> Straßen und Wege</label>
+    <label><input id="layer-rail" type="checkbox" checked> Schienen und Tram</label>
     <label><input id="layer-buildings" type="checkbox"> Gebäude</label>
     <label><input id="layer-water" type="checkbox" checked> Wasser</label>
     <label><input id="layer-parks" type="checkbox"> Parks und Gärten</label>
@@ -139,6 +140,30 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     <select id="theme"></select>
     <div id="pen-colors"></div>
     <label><input id="road-classes" type="checkbox" checked> Straßen nach Klasse einfärben</label>
+    <label for="dash-length">Fuß- und Radwege gestrichelt · Strichlänge (mm)
+      <input id="dash-length" type="number" min="0.3" step="any" value="1.6"></label>
+    <label for="dash-gap">Lücke (mm)
+      <input id="dash-gap" type="number" min="0.3" step="any" value="1"></label>
+    <small>Fuß- und Radwege werden immer als einzelne Striche geschrieben (echte Pfade, kein stroke-dasharray).</small>
+    <label><input id="road-fill" type="checkbox" checked> Fahrbahnen als Streifen füllen (Parallelstriche)</label>
+    <small>Breite der Fahrbahn auf dem Papier in mm (Mitte der äußeren Striche). 0 = nur Mittellinie. Die Zahl der Striche folgt aus der Strichstärke der Klasse (Abstand mindestens das 1,2-fache).</small>
+    <label for="rw-autobahn">Autobahn, Schnellstraße (mm)
+      <input id="rw-autobahn" type="number" min="0" step="any" value="2.4"></label>
+    <label for="rw-haupt">Hauptstraße (mm)
+      <input id="rw-haupt" type="number" min="0" step="any" value="1.8"></label>
+    <label for="rw-land">Landesstraße (mm)
+      <input id="rw-land" type="number" min="0" step="any" value="1.5"></label>
+    <label for="rw-neben">Nebenstraße (mm)
+      <input id="rw-neben" type="number" min="0" step="any" value="1.2"></label>
+    <label for="rw-wohn">Wohnstraße, Zufahrt (mm)
+      <input id="rw-wohn" type="number" min="0" step="any" value="0.9"></label>
+    <label for="rail-gauge">Tram: Abstand der zwei Schienenlinien (mm)
+      <input id="rail-gauge" type="number" min="0.3" step="any" value="1"></label>
+    <label for="rail-tie">Bahn: Schwellenabstand (mm)
+      <input id="rail-tie" type="number" min="0.5" step="any" value="2.2"></label>
+    <label for="rail-tie-length">Bahn: Schwellenlänge (mm)
+      <input id="rail-tie-length" type="number" min="0.4" step="any" value="1.6"></label>
+    <small>Tram = zwei Parallellinien, Bahn = eine Linie mit Querstrichen. So sind beide von Straßen (gefüllte Streifen) klar zu unterscheiden.</small>
     <small>Je Stiftfarbe gibt es eine Strichstärke (mm). Sie wird als Linienbreite in die SVG geschrieben und geht in die Abstandsberechnung ein. Gleiche Farben sind ein Stift und nehmen die größte Angabe. Die Farbe steht als Linienfarbe in jeder Ebene, damit ein Plotterprogramm jeder Ebene einen Stift zuordnen kann.</small>
     <label><input id="hatch-gap" type="checkbox"> Schraffurabstand als freien Zwischenraum rechnen (Strichstärke wird addiert)</label>
     <h2>Schraffur je Fläche</h2>
@@ -181,7 +206,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
         <input id="hatch-angle-forest" type="number" step="any" value="45"></label>
     </fieldset>
     <button id="export-svg" type="button">SVG exportieren</button>
-    <p id="export-status" role="status" aria-live="polite"></p>
+    <p id="export-status" role="status" aria-live="polite" style="overflow-wrap: anywhere; user-select: text"></p>
     <a id="download-svg" download="stadtkarte.svg" hidden>SVG herunterladen</a>
     <details id="svg-source" hidden>
       <summary>SVG-Quelltext zum Kopieren</summary>
@@ -641,11 +666,13 @@ function startMap() {
   ];
   // Unknown highway values count as residential streets.
   const roadClassOf = tags => (roadClasses.find(item => item.types.includes(tags?.highway)) ?? roadClasses[4]).id;
-  Object.assign(themes.osm, {"road-autobahn": "#d9576f", "road-haupt": "#e8963a", "road-land": "#c4a800",
+  Object.assign(themes.osm, {"rail-tram": "#8a3fa8", "rail-bahn": "#4d4d4d", "road-autobahn": "#d9576f", "road-haupt": "#e8963a", "road-land": "#c4a800",
     "road-neben": "#6b625a", "road-wohn": "#8f8780", "road-fuss": "#c0605a", "road-rad": "#2f6fd0",
     "road-feld": "#8a6a3a"});
   for (const theme of Object.values(themes)) {
     for (const item of roadClasses) theme["road-" + item.id] ??= theme.roads;
+    theme["rail-tram"] ??= theme.roads;
+    theme["rail-bahn"] ??= theme.roads;
   }
   const colorSlots = [
     ["roads", "Straßen (ohne Klassen)", 0.3], ["buildings", "Gebäude", 0.25], ["water", "Wasser", 0.25],
@@ -655,6 +682,7 @@ function startMap() {
     ["road-land", "Straßen · Landesstraße", 0.35], ["road-neben", "Straßen · Nebenstraße", 0.3],
     ["road-wohn", "Straßen · Wohnstraße", 0.25], ["road-fuss", "Straßen · Fußwege", 0.2],
     ["road-rad", "Straßen · Radwege", 0.2], ["road-feld", "Straßen · Feldwege", 0.2],
+    ["rail-tram", "Schienen · Tram", 0.25], ["rail-bahn", "Schienen · Bahn", 0.25],
     ["sym-verkehr", "Symbole Verkehr, Wasser", 0.25], ["sym-kultur", "Symbole Kultur", 0.25],
     ["sym-freizeit", "Symbole Freizeit", 0.25], ["sym-gesundheit", "Symbole Gesundheit, Bildung", 0.25]
   ];
@@ -768,6 +796,7 @@ function startMap() {
 
   const layerStyles = {
     roads: {label: "Straßen und Wege", color: "#222222"},
+    rail: {label: "Schienen und Tram", color: "#444444"},
     buildings: {label: "Gebäude", color: "#8c5749"},
     water: {label: "Wasser", color: "#256db0"},
     parks: {label: "Parks und Gärten", color: "#477840"},
@@ -843,6 +872,107 @@ function startMap() {
       }
     }
     return paths;
+  }
+
+  // Cut a polyline into dash pieces (centre line lengths), continuing around corners.
+  function dashPolyline(points, dash, gap) {
+    const pieces = [];
+    let current = null;
+    let drawing = true;
+    let left = dash;
+    for (let i = 1; i < points.length; i++) {
+      const [ax, ay] = points[i - 1];
+      const [bx, by] = points[i];
+      const length = Math.hypot(bx - ax, by - ay);
+      if (length === 0) continue;
+      const ux = (bx - ax) / length;
+      const uy = (by - ay) / length;
+      if (drawing && !current) current = [[ax, ay]];
+      let position = 0;
+      while (position < length) {
+        const step = Math.min(left, length - position);
+        position += step;
+        left -= step;
+        const point = [ax + ux * position, ay + uy * position];
+        if (drawing) current.push(point);
+        if (left <= 1e-9) {
+          if (drawing) {
+            pieces.push(current);
+            current = null;
+            drawing = false;
+            left = gap;
+          } else {
+            drawing = true;
+            current = [point];
+            left = dash;
+          }
+        }
+      }
+    }
+    if (current && current.length > 1) pieces.push(current);
+    return pieces;
+  }
+
+  const dashedRoadClasses = ["fuss", "rad"];
+
+  // Parallel line at distance d (paper mm) to the left of the walking direction; mitred bends.
+  function offsetPolyline(points, d) {
+    const pts = points.filter((p, i) => i === 0 || Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) > 1e-6);
+    if (pts.length < 2) return pts;
+    const normals = [];
+    for (let i = 1; i < pts.length; i++) {
+      const dx = pts[i][0] - pts[i - 1][0];
+      const dy = pts[i][1] - pts[i - 1][1];
+      const length = Math.hypot(dx, dy);
+      normals.push([-dy / length, dx / length]);
+    }
+    return pts.map((p, i) => {
+      const a = i > 0 ? normals[i - 1] : null;
+      const b = i < normals.length ? normals[i] : null;
+      if (!a || !b) {
+        const n = a || b;
+        return [p[0] + n[0] * d, p[1] + n[1] * d];
+      }
+      let mx = a[0] + b[0];
+      let my = a[1] + b[1];
+      const ml = Math.hypot(mx, my);
+      if (ml < 1e-6) return [p[0] + a[0] * d, p[1] + a[1] * d];
+      mx /= ml;
+      my /= ml;
+      const scale = 1 / Math.max(mx * a[0] + my * a[1], 0.5);
+      return [p[0] + mx * d * scale, p[1] + my * d * scale];
+    });
+  }
+
+  // A road as a strip: k parallel lines, at least 1.2 pen widths apart, spread over the width.
+  function stripLines(points, width, pen) {
+    const k = Math.floor(width / (1.2 * pen) + 1e-9) + 1;
+    if (k < 2) return [points];
+    return Array.from({length: k}, (_, i) => offsetPolyline(points, -width / 2 + i * width / (k - 1)));
+  }
+
+  // Short cross lines at an even distance along a line (railway sleepers).
+  function crossTies(points, spacing, half) {
+    const ties = [];
+    let next = spacing / 2;
+    let travelled = 0;
+    for (let i = 1; i < points.length; i++) {
+      const [ax, ay] = points[i - 1];
+      const [bx, by] = points[i];
+      const length = Math.hypot(bx - ax, by - ay);
+      if (length === 0) continue;
+      const ux = (bx - ax) / length;
+      const uy = (by - ay) / length;
+      while (next <= travelled + length) {
+        const t = next - travelled;
+        const x = ax + ux * t;
+        const y = ay + uy * t;
+        ties.push([[x + uy * half, y - ux * half], [x - uy * half, y + ux * half]]);
+        next += spacing;
+      }
+      travelled += length;
+    }
+    return ties;
   }
 
   function pointInPolygon([x, y], polygon) {
@@ -977,8 +1107,9 @@ function startMap() {
   function layersToSvg(layers, geometry) {
     const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder, hatch,
       bridgeBlockers: blockers = [], colors = {}, forest = {mode: "hatch"},
-      symbols = {byCategory: {}, count: 0}, widths = {}, roadClassesOn = false} = geometry;
-    const stats = {cut: 0};
+      symbols = {byCategory: {}, count: 0}, widths = {}, roadClassesOn = false, dash = {length: 1.6, gap: 1},
+      roadStrip = {}, rail = {gauge: 1, tie: 2.2, tieLength: 1.6}} = geometry;
+    const stats = {cut: 0, dashLines: 0, dashPieces: 0, stripLines: 0, railLines: 0};
     let count = 0;
     const groups = [];
     const group = (id, label, color, paths, width = 0.2) =>
@@ -989,8 +1120,49 @@ function startMap() {
     for (const [id, {lines, areas}] of Object.entries(layers)) {
       const {label} = layerStyles[id];
       const color = colors[id] || layerStyles[id].color;
-      const drawn = lines.map(line => ({d: lineToPath(line.map(project), polygon, onPaper), tags: line.tags}))
-        .filter(item => item.d);
+      if (id === "rail") {
+        // Tram: two parallel lines. Railway: one line with sleepers.
+        const byKind = {tram: [], bahn: []};
+        for (const line of lines) {
+          const points = line.map(project);
+          if (!points.every(Boolean) || points.length < 2) continue;
+          stats.railLines++;
+          if (line.tags?.railway === "tram") {
+            for (const side of [-1, 1]) byKind.tram.push(lineToPath(offsetPolyline(points, side * rail.gauge / 2), polygon, onPaper));
+          } else {
+            byKind.bahn.push(lineToPath(points, polygon, onPaper));
+            for (const tie of crossTies(points, rail.tie, rail.tieLength / 2)) byKind.bahn.push(lineToPath(tie, polygon, onPaper));
+          }
+        }
+        for (const [kind, text] of [["tram", "Tram"], ["bahn", "Bahn"]]) {
+          const kindPaths = byKind[kind].filter(Boolean);
+          if (!kindPaths.length) continue;
+          count += kindPaths.length;
+          groups.push(group("rail-" + kind, "Schienen · " + text,
+            colors["rail-" + kind] || color, kindPaths, widths["rail-" + kind]));
+        }
+        continue;
+      }
+      const drawn = lines.flatMap(line => {
+        const points = line.map(project);
+        if (id === "roads") {
+          const cls = roadClassOf(line.tags);
+          if (dashedRoadClasses.includes(cls) && points.every(Boolean)) {
+            const pieces = dashPolyline(points, dash.length, dash.gap);
+            stats.dashLines++;
+            stats.dashPieces += pieces.length;
+            return pieces.map(piece => ({d: lineToPath(piece, polygon, onPaper), tags: line.tags}));
+          }
+          const stripWidth = roadStrip[cls] || 0;
+          if (stripWidth > 0 && points.every(Boolean)) {
+            const pen = widths[roadClassesOn ? "road-" + cls : "roads"] || 0.3;
+            const parts = stripLines(points, stripWidth, pen);
+            if (parts.length > 1) stats.stripLines++;
+            return parts.map(part => ({d: lineToPath(part, polygon, onPaper), tags: line.tags}));
+          }
+        }
+        return [{d: lineToPath(points, polygon, onPaper), tags: line.tags}];
+      }).filter(item => item.d);
       const paths = drawn.map(item => item.d);
       for (const area of areas) {
         const rings = area.map(ring => ring.map(project));
@@ -1038,11 +1210,13 @@ function startMap() {
       paperWidth + ' ' + paperHeight + '">' +
       '<!-- © OpenStreetMap contributors · https://www.openstreetmap.org/copyright -->' +
       groups.join("") + '</svg>';
-    return {svg, count, bridgeCuts: stats.cut, symbolCount: symbols.count};
+    return {svg, count, bridgeCuts: stats.cut, symbolCount: symbols.count, stats};
   }
 
   const layerFilters = {
     roads: [[["highway"], ["area", "!yes"]]],
+    rail: [[["railway", "tram"], ["tunnel", "!yes"]], [["railway", "rail"], ["tunnel", "!yes"]],
+      [["railway", "light_rail"], ["tunnel", "!yes"]], [["railway", "narrow_gauge"], ["tunnel", "!yes"]]],
     buildings: [[["building", "!no"]]],
     water: [[["natural", "water"]], [["waterway"]], [["landuse", "reservoir"]]],
     parks: [[["leisure", "park"]], [["leisure", "garden"]]],
@@ -1104,7 +1278,7 @@ function startMap() {
     const assembledMembers = Object.fromEntries(selectedLayers.map(id => [id, new Set()]));
     for (const {tags, members} of relations) {
       if (tags?.type !== "multipolygon") continue;
-      const matching = selectedLayers.filter(id => id !== "roads" && tagsMatch(tags, id) &&
+      const matching = selectedLayers.filter(id => id !== "roads" && id !== "rail" && tagsMatch(tags, id) &&
         (!greenLayers.includes(id) || greenOwner(tags) === id));
       if (!matching.length || members.some(member => !member.geometry ||
           member.geometry.length < 2 || member.geometry.some(point => !point))) continue;
@@ -1220,7 +1394,7 @@ function startMap() {
       }).join("");
       const bbox = "(" + bounds.join(",") + ");";
       return "way" + tags + bbox +
-        (id === "roads" ? "" : 'relation["type"="multipolygon"]' + tags + bbox);
+        (id === "roads" || id === "rail" ? "" : 'relation["type"="multipolygon"]' + tags + bbox);
     }));
     if (withBridges) {
       // Bridge decks are needed even when the road layer itself is off.
@@ -1237,7 +1411,7 @@ function startMap() {
         selectors.push("node" + tags + bbox + "way" + tags + bbox);
       }
     }
-    return "[out:json][timeout:25];(" + selectors.join("") + ");out geom;";
+    return "[out:json][timeout:90];(" + selectors.join("") + ");out geom;";
   }
 
   function osmMapUrl([south, west, north, east]) {
@@ -1248,19 +1422,21 @@ function startMap() {
   }
 
   async function loadLayers(query, directUrl, selectedLayers, report) {
-    const params = new URLSearchParams({data: query});
+    // The query is sent in the request body: with many symbol filters it is too long for a URL.
+    const body = new URLSearchParams({data: query}).toString();
+    const post = {method: "POST", body, headers: {"Content-Type": "application/x-www-form-urlencoded"}};
     const servers = [
-      ["Overpass", "https://overpass-api.de/api/interpreter?" + params],
-      ["Private.coffee", "https://overpass.private.coffee/api/interpreter?" + params]
+      ["Overpass", "https://overpass-api.de/api/interpreter", post, 100000],
+      ["Private.coffee", "https://overpass.private.coffee/api/interpreter", post, 100000]
     ];
-    if (directUrl) servers.unshift(["OpenStreetMap", directUrl]);
+    if (directUrl) servers.unshift(["OpenStreetMap", directUrl, {}, 20000]);
     const errors = [];
-    for (const [name, url] of servers) {
-      report("Lade Kartenebenen · " + name + " …");
+    for (const [name, url, options, limit] of servers) {
+      report("Lade Kartenebenen · " + name + " (bis zu " + Math.round(limit / 1000) + " s) …");
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
+      const timeout = setTimeout(() => controller.abort(), limit);
       try {
-        const response = await fetch(url, {signal: controller.signal});
+        const response = await fetch(url, {...options, signal: controller.signal});
         if (!response.ok) throw new Error("HTTP " + response.status);
         return parseLayers(await response.text(), selectedLayers);
       } catch (error) {
@@ -1314,6 +1490,46 @@ function startMap() {
     const widestByColor = {};
     for (const pen of rawPens) widestByColor[pen.color] = Math.max(widestByColor[pen.color] ?? 0, pen.width);
     const widths = Object.fromEntries(rawPens.map(pen => [pen.id, widestByColor[pen.color]]));
+    const dash = {length: control("dash-length").valueAsNumber, gap: control("dash-gap").valueAsNumber};
+    if (selectedLayers.includes("roads")) {
+      const penWidth = Math.max(widths["road-fuss"], widths["road-rad"]);
+      if (!(dash.length >= 0.3 && dash.gap >= 0.3)) {
+        message.textContent = "Strichlänge und Lücke der Fuß- und Radwege ab 0,3 mm eingeben.";
+        return;
+      }
+      if (dash.length < penWidth || dash.gap < penWidth * 1.2) {
+        message.textContent = "Fuß- und Radwege: Strichlänge mindestens " + decimals.format(penWidth) +
+          " mm und Lücke mindestens " + decimals.format(penWidth * 1.2) + " mm (Strichstärke " +
+          decimals.format(penWidth) + " mm).";
+        return;
+      }
+    }
+    const roadStrip = {};
+    if (control("road-fill").checked) {
+      for (const id of ["autobahn", "haupt", "land", "neben", "wohn"]) {
+        const value = control("rw-" + id).valueAsNumber;
+        if (!(value >= 0)) {
+          message.textContent = "Gib für die Fahrbahnbreite einen Wert ab 0 mm ein.";
+          return;
+        }
+        roadStrip[id] = value;
+      }
+    }
+    const rail = {gauge: control("rail-gauge").valueAsNumber, tie: control("rail-tie").valueAsNumber,
+      tieLength: control("rail-tie-length").valueAsNumber};
+    if (selectedLayers.includes("rail")) {
+      const railWidth = Math.max(widths["rail-tram"], widths["rail-bahn"]);
+      if (!(rail.gauge >= 0.3 && rail.tie >= 0.5 && rail.tieLength >= 0.4)) {
+        message.textContent = "Tram-Abstand ab 0,3 mm, Schwellenabstand ab 0,5 mm und Schwellenlänge ab 0,4 mm eingeben.";
+        return;
+      }
+      if (rail.gauge < railWidth * 1.2 || rail.tie < railWidth * 2.4) {
+        message.textContent = "Schienen: Tram-Abstand mindestens " + decimals.format(railWidth * 1.2) +
+          " mm und Schwellenabstand mindestens " + decimals.format(railWidth * 2.4) + " mm (Strichstärke " +
+          decimals.format(railWidth) + " mm).";
+        return;
+      }
+    }
     const forest = {mode: control("forest-mode").value,
       spacing: control("forest-sym-spacing").valueAsNumber, size: control("forest-sym-size").valueAsNumber};
     if (selectedLayers.includes("forest") && forest.mode !== "hatch") {
@@ -1335,7 +1551,7 @@ function startMap() {
     }
     // Each area layer has its own spacing and angle; only selected ones are checked.
     const hatch = {};
-    for (const id of selectedLayers.filter(id => id !== "roads" &&
+    for (const id of selectedLayers.filter(id => id !== "roads" && id !== "rail" &&
         !(id === "forest" && forest.mode === "symbols"))) {
       const spacingField = control("hatch-spacing-" + id);
       const angleField = control("hatch-angle-" + id);
@@ -1369,7 +1585,7 @@ function startMap() {
     const sin = Math.sin(angle);
     const scale = worldScale;
     const geometry = {
-      paperWidth, paperHeight, polygon, hatch, forest, widths, roadClassesOn: control("road-classes").checked,
+      paperWidth, paperHeight, polygon, hatch, forest, widths, dash, roadStrip, rail, roadClassesOn: control("road-classes").checked,
       drawBorder: control("draw-border").checked,
       colors: Object.fromEntries(colorIds.map(id => [id, control("color-" + id).value])),
       onPaper: ([x,y]) => (x + paperWidth / 2).toFixed(3) + " " + (y + paperHeight / 2).toFixed(3),
@@ -1404,9 +1620,14 @@ function startMap() {
       svgSource.hidden = false;
       message.textContent = result.count + " Pfade in den gewählten Ebenen bereit." +
         (result.symbolCount ? " " + result.symbolCount + " Symbolstriche." : "") +
+        (selectedLayers.includes("roads") ? " Fuß-/Radwege: " + result.stats.dashLines +
+          " Linien in " + result.stats.dashPieces + " Striche zerlegt; Fahrbahnstreifen: " +
+          result.stats.stripLines + "." : "") +
+        (result.stats.railLines ? " Schienen: " + result.stats.railLines + " Linien." : "") +
         (result.bridgeCuts ? " " + result.bridgeCuts + " Schraffurlinien an Brücken unterbrochen." : "");
     } catch (error) {
       message.textContent = "Export fehlgeschlagen · " + error.message;
+      message.scrollIntoView?.({block: "nearest"});
     } finally {
       exportButton.disabled = false;
     }
@@ -1468,10 +1689,11 @@ function startMap() {
   const hatchControls = ["buildings", "water", "parks", "meadows", "forest"].flatMap(id =>
     ["hatch-spacing-" + id, "hatch-angle-" + id]);
   const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation", "paper-margin",
-    ...hatchControls, "forest-mode", "forest-sym-spacing", "forest-sym-size", "symbol-size"];
+    ...hatchControls, "forest-mode", "forest-sym-spacing", "forest-sym-size", "symbol-size", "dash-length", "dash-gap",
+    "rw-autobahn", "rw-haupt", "rw-land", "rw-neben", "rw-wohn", "rail-gauge", "rail-tie", "rail-tie-length"];
   const drawingControls = ["draw-border", "clean-roads", "satellite-cover", "clear-bridges",
     ...Object.keys(layerStyles).map(id => "layer-" + id), "layer-symbols",
-    ...symbolCatalog.map(item => "sym-" + item.id), "road-classes", "hatch-gap"];
+    ...symbolCatalog.map(item => "sym-" + item.id), "road-classes", "road-fill", "hatch-gap"];
   const settingIds = [...formatControls, ...drawingControls, "theme",
     ...colorIds.map(id => "color-" + id), ...colorIds.map(id => "width-" + id)];
 
@@ -1568,7 +1790,7 @@ def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
     st.title("Stadtkarte für den Stiftplotter")
     st.caption("Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.")
-    st.caption("App-Stand 26 · Kartenbasis v9")
+    st.caption("App-Stand 29 · Kartenbasis v9")
     components.html(KARTE, height=720, scrolling=True)
 
 
