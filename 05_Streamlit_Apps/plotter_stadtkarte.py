@@ -13,14 +13,22 @@ KARTE = """
 <meta charset="utf-8">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-body { margin: 0; font-family: system-ui, sans-serif; }
-#workspace { display: grid; grid-template-columns: minmax(185px, 250px) minmax(0, 1fr);
-  gap: 14px; align-items: start; }
-#canvas { position: relative; height: 660px; overflow: hidden; }
-#controls { max-height: 660px; overflow-y: auto; }
+:root { color-scheme: light; --bg: #ffffff; --fg: #1c2420; --muted: #526055; --card: #ffffff;
+  --line: #d0d4da; --line-strong: #aeb8b1; --field: #ffffff; --map-bg: #e8eee8; --accent: #1f78c1;
+  --help: #3d5a80; }
+:root[data-mode="dark"] { color-scheme: dark; --bg: #14181d; --fg: #e6e9ee; --muted: #a3adb8; --card: #1d232a;
+  --line: #3a434d; --line-strong: #56616d; --field: #252c34; --map-bg: #1b2026; --accent: #5aa9e6;
+  --help: #8fb4dd; }
+html, body { height: 100%; }
+body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+#workspace { display: grid; grid-template-columns: minmax(200px, 270px) minmax(0, 1fr);
+  gap: 14px; align-items: stretch; height: 100vh; }
+#canvas { position: relative; height: 100vh; overflow: hidden; }
+#controls { height: 100vh; overflow-y: auto; box-sizing: border-box; scrollbar-gutter: stable; }
+:root[data-mode="dark"] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.9); }
 @media (max-width: 550px) {
-  #workspace { grid-template-columns: 1fr; }
-  #controls { max-height: none; }
+  #workspace { grid-template-columns: 1fr; height: auto; }
+  #controls { height: auto; max-height: 80vh; }
   #canvas { height: 480px; }
 }
 .handle { position: absolute; z-index: 490; transform: translate(-50%, -50%);
@@ -29,17 +37,20 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #drag-center { cursor: move; }
 #drag-size { cursor: nwse-resize; }
 
-#map { position: absolute; inset: 0; background: #e8eee8; }
+#map { position: absolute; inset: 0; background: var(--map-bg); }
 #controls { display: flex; flex-direction: column; gap: 7px; padding: 0 4px; }
 #controls label { font-size: 13px; font-weight: 600; }
 #controls h2 { font-size: 17px; margin: 5px 0 0; }
-#controls small { color: #526055; }
+#controls small { color: var(--muted); }
+#controls small.help { color: var(--help); font-size: 12px; line-height: 1.35; grid-column: 1 / -1; display: block; }
+#controls.nohelp small.help { display: none; }
+[hidden] { display: none !important; }
 #theme-gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 10px; }
-#theme-gallery button { display: grid; gap: 4px; padding: 4px; border: 2px solid #d0d4da; border-radius: 8px;
-  background: #fff; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; text-align: left; color: #222; }
-#theme-gallery button:hover { border-color: #8a94a3; }
-#theme-gallery button[aria-pressed="true"] { border-color: #1f78c1; box-shadow: 0 0 0 1px #1f78c1; }
-#theme-gallery svg { width: 100%; height: auto; display: block; border-radius: 4px; background: #fff; border: 1px solid #e6e8ec; }
+#theme-gallery button { display: grid; gap: 4px; padding: 4px; border: 2px solid var(--line); border-radius: 8px;
+  background: var(--card); cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; text-align: left; color: var(--fg); }
+#theme-gallery button:hover { border-color: var(--line-strong); }
+#theme-gallery button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+#theme-gallery svg { width: 100%; height: auto; display: block; border-radius: 4px; background: #fff; border: 1px solid var(--line); }
 #custom-size { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 #custom-size[hidden] { display: none; }
 #custom-size input { width: 100%; box-sizing: border-box; }
@@ -54,7 +65,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #pen-colors .pen input[type="number"] { width: 100%; box-sizing: border-box; }
 #pen-colors input[type="color"] { width: 36px; height: 26px; padding: 1px; }
 #drawing fieldset.hatch { display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
-  margin: 0; padding: 4px 6px 6px; border: 1px solid #c5cec8; border-radius: 5px; }
+  margin: 0; padding: 4px 6px 6px; border: 1px solid var(--line); border-radius: 5px; }
 #drawing fieldset.hatch legend { font-size: 13px; font-weight: 600; padding: 0 4px; }
 #drawing fieldset.hatch label { display: grid; gap: 2px; font-weight: 500; }
 #symbol-list details { margin: 2px 0; }
@@ -63,15 +74,27 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #drawing fieldset.hatch input[type="number"] { width: 100%; box-sizing: border-box; }
 
 #controls input, #controls select, #controls button {
-  font: inherit; padding: 5px 7px; border: 1px solid #aeb8b1; border-radius: 5px;
+  font: inherit; padding: 5px 7px; border: 1px solid var(--line-strong); border-radius: 5px;
+  background: var(--field); color: var(--fg);
 }
+#controls button { cursor: pointer; }
+#export-bar { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 6px; margin-top: auto;
+  padding: 8px 0 8px; background: var(--bg); border-top: 1px solid var(--line); }
+#export-bar #export-svg { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; padding: 8px; }
+#export-bar #export-svg:disabled { opacity: .6; cursor: progress; }
+#export-bar #export-status { margin: 0; font-size: 12px; max-height: 6.5em; overflow-y: auto; }
+#download-svg { display: block; text-align: center; padding: 8px; border-radius: 6px; font-weight: 700;
+  text-decoration: none; background: #2e7d46; color: #fff; }
+#download-svg:hover { background: #256b3b; }
+#svg-source summary { font-size: 12px; cursor: pointer; }
+#svg-text { width: 100%; box-sizing: border-box; }
 #bounds { width: 100%; box-sizing: border-box; }
 #notice { font-size: 13px; margin: 0; }
 #frame { position: absolute; inset: 0; width: 100%; height: 100%;
   pointer-events: none; z-index: 450; }
 #status {
   position: absolute; left: 12px; bottom: 28px; z-index: 500;
-  background: #fff; color: #17241d; padding: 7px 10px; border-radius: 6px;
+  background: var(--card); color: var(--fg); padding: 7px 10px; border-radius: 6px;
   font-size: 13px; pointer-events: none;
 }
 </style>
@@ -79,6 +102,11 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 <body>
 <div id="workspace">
 <aside id="controls" aria-label="Plot-Einstellungen">
+  <h2>Ansicht</h2>
+  <label for="ui-mode">Darstellung der Oberfläche</label>
+  <select id="ui-mode"><option value="auto">Automatisch (wie System)</option>
+    <option value="light">Hell</option><option value="dark">Dunkel</option></select>
+  <label><input id="show-help" type="checkbox" checked> Erklärungen zu den Feldern anzeigen</label>
   <h2>Plotformat</h2>
   <label for="paper">Format</label>
   <select id="paper">
@@ -212,14 +240,16 @@ body { margin: 0; font-family: system-ui, sans-serif; }
       <label for="hatch-angle-forest">Winkel (°)
         <input id="hatch-angle-forest" type="number" step="any" value="45"></label>
     </fieldset>
+  </section>
+  <details id="svg-source" hidden>
+    <summary>SVG-Quelltext zum Kopieren</summary>
+    <textarea id="svg-text" aria-label="SVG-Quelltext" rows="4" readonly></textarea>
+  </details>
+  <div id="export-bar">
     <button id="export-svg" type="button">SVG exportieren</button>
     <p id="export-status" role="status" aria-live="polite" style="overflow-wrap: anywhere; user-select: text"></p>
     <a id="download-svg" download="stadtkarte.svg" hidden>SVG herunterladen</a>
-    <details id="svg-source" hidden>
-      <summary>SVG-Quelltext zum Kopieren</summary>
-      <textarea id="svg-text" aria-label="SVG-Quelltext" rows="4" readonly></textarea>
-    </details>
-  </section>
+  </div>
 </aside>
 <div id="canvas">
 <div id="map" aria-label="Karte zur Auswahl des Motivs"></div>
@@ -1697,10 +1727,10 @@ function startMap() {
     ["hatch-spacing-" + id, "hatch-angle-" + id]);
   const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation", "paper-margin",
     ...hatchControls, "forest-mode", "forest-sym-spacing", "forest-sym-size", "symbol-size", "dash-length", "dash-gap",
-    "rw-autobahn", "rw-haupt", "rw-land", "rw-neben", "rw-wohn", "rail-gauge", "rail-tie", "rail-tie-length"];
+    "rw-autobahn", "rw-haupt", "rw-land", "rw-neben", "rw-wohn", "rail-gauge", "rail-tie", "rail-tie-length", "ui-mode"];
   const drawingControls = ["draw-border", "clean-roads", "satellite-cover", "clear-bridges",
     ...Object.keys(layerStyles).map(id => "layer-" + id), "layer-symbols",
-    ...symbolCatalog.map(item => "sym-" + item.id), "road-classes", "road-fill", "hatch-gap"];
+    ...symbolCatalog.map(item => "sym-" + item.id), "road-classes", "road-fill", "hatch-gap", "show-help"];
   const settingIds = [...formatControls, ...drawingControls, "theme",
     ...colorIds.map(id => "color-" + id), ...colorIds.map(id => "width-" + id)];
 
@@ -1824,6 +1854,85 @@ function startMap() {
   }).observe(document.getElementById("map"));
   updateFormat();
   updateDrawingOptions();
+  // ---- Explanations for every field (shown under the field; can be switched off) ----
+  const HELP = {
+    "ui-mode": "Hell oder Dunkel. „Automatisch“ folgt der Einstellung deines Systems. Die Karte im Hintergrund wird im dunklen Modus nur abgedunkelt, der Export bleibt davon unberührt.",
+    "show-help": "Blendet diese Erklärungen unter den Feldern ein oder aus.",
+    paper: "Papiergröße, auf der geplottet wird. „Karte“ ist ein kleines Testformat, A2 ist das Ziel für die Stadtkarte.",
+    orientation: "Querformat = breiter als hoch, Hochformat = höher als breit.",
+    width: "Eigene Papierbreite in Millimetern (nur bei „Benutzerdefiniert“).",
+    height: "Eigene Papierhöhe in Millimetern (nur bei „Benutzerdefiniert“).",
+    shape: "Form des Kartenausschnitts auf dem Papier. Alle Linien werden an dieser Form abgeschnitten.",
+    rotation: "Dreht die Karte im Ausschnitt (0–359°). Das Papier bleibt stehen, Symbole bleiben aufrecht.",
+    bounds: "Die Kartengrenzen des Rahmens als West, Süd, Ost, Nord. Du kannst Werte einfügen und mit „Zu Grenzen verschieben“ anspringen.",
+    copy: "Kopiert die aktuellen Grenzen des Rahmens in das Feld und in die Zwischenablage.",
+    paste: "Fügt Grenzen aus der Zwischenablage in das Feld ein.",
+    move: "Verschiebt den Rahmen auf die eingegebenen Grenzen. Der Maßstab bleibt gleich.",
+    fit: "Passt den Rahmen an den gerade sichtbaren Kartenausschnitt an.",
+    show: "Springt in der Karte zum Rahmen, falls du ihn aus dem Blick verloren hast.",
+    preset: "Fertige Maßstäbe. Du kannst den Maßstab auch durch Ziehen am Größen-Griff des Rahmens ändern.",
+    "scale-from-map": "Berechnet den Maßstab aus dem Kartenzoom, so wie die Karte gerade angezeigt wird.",
+    "paper-margin": "Weißer Rand um die Zeichnung in Millimetern. Verkleinert die nutzbare Plotfläche, nicht den Maßstab.",
+    "draw-border": "Zeichnet den Rand der gewählten Form als eigene Ebene „Umrandung“.",
+    "clean-roads": "Noch ohne Wirkung, für einen späteren Schritt vorgemerkt.",
+    "satellite-cover": "Noch ohne Wirkung, für einen späteren Schritt vorgemerkt.",
+    "clear-bridges": "Spart die Wasserschraffur unter Brücken aus, damit die Brücke frei bleibt.",
+    "layer-roads": "Straßen und Wege als Linien oder Streifen. Fuß- und Radwege sind gestrichelt.",
+    "layer-rail": "Bahngleise und Tram. Tram wird als Doppellinie gezeichnet, Bahn als Linie mit Schwellen.",
+    "layer-buildings": "Gebäude als Umriss mit Schraffur. Innenhöfe bleiben frei.",
+    "layer-water": "Seen, Flüsse und Bäche. Flächen werden schraffiert, Flussmittellinien bleiben Linien.",
+    "layer-parks": "Parks und Gärten als Umriss mit Schraffur.",
+    "layer-meadows": "Wiesen und Freiflächen als Umriss mit Schraffur.",
+    "layer-forest": "Wald, wahlweise mit Baumsymbolen, Schraffur oder beidem.",
+    "layer-symbols": "Kleine Symbole für Kirchen, Bahnhöfe, Parkplätze usw. Welche, wählst du in der Liste darunter.",
+    "symbol-size": "Kantenlänge eines Symbols auf dem Papier in Millimetern. Gleiche Symbole halten das 1,6-fache davon Abstand.",
+    theme: "Stiftfarben-Satz. Ein Klick auf eine Karte in der Galerie setzt alle Farben. Eigene Änderungen ergeben „Eigene“.",
+    "road-classes": "Jede Straßenklasse bekommt eine eigene Ebene mit eigener Stiftfarbe und Strichstärke. Aus: alle Straßen in einer Ebene.",
+    "dash-length": "Länge eines Strichs bei Fuß- und Radwegen in Millimetern.",
+    "dash-gap": "Lücke zwischen zwei Strichen bei Fuß- und Radwegen in Millimetern.",
+    "road-fill": "Zeichnet Straßen als Streifen aus Parallelstrichen statt als einzelne Mittellinie. Aus: nur Mittellinien.",
+    "rw-autobahn": "Breite des Straßenstreifens auf dem Papier (Abstand der äußeren Striche). Nicht die Stiftbreite. 0 = nur Mittellinie.",
+    "rw-haupt": "Breite des Straßenstreifens auf dem Papier (Abstand der äußeren Striche). Nicht die Stiftbreite. 0 = nur Mittellinie.",
+    "rw-land": "Breite des Straßenstreifens auf dem Papier (Abstand der äußeren Striche). Nicht die Stiftbreite. 0 = nur Mittellinie.",
+    "rw-neben": "Breite des Straßenstreifens auf dem Papier (Abstand der äußeren Striche). Nicht die Stiftbreite. 0 = nur Mittellinie.",
+    "rw-wohn": "Breite des Straßenstreifens auf dem Papier (Abstand der äußeren Striche). Nicht die Stiftbreite. 0 = nur Mittellinie.",
+    "rail-gauge": "Abstand der zwei Linien, die eine Tram darstellen, in Millimetern.",
+    "rail-tie": "Abstand der Querstriche (Schwellen) bei Bahnstrecken in Millimetern.",
+    "rail-tie-length": "Länge eines Querstrichs (Schwelle) in Millimetern.",
+    "hatch-gap": "Aus: Der Schraffurabstand gilt von Linienmitte zu Linienmitte. An: Er ist der freie Zwischenraum, die Strichstärke wird addiert.",
+    "forest-mode": "Baumsymbole, Schraffur oder beides für Wälder.",
+    "forest-sym-spacing": "Abstand der Baumsymbole im Wald in Millimetern (mindestens Symbolgröße plus Strichstärke).",
+    "forest-sym-size": "Größe eines Baumsymbols in Millimetern.",
+    "export-svg": "Lädt jetzt erst die OSM-Daten, rechnet alles und erzeugt genau eine SVG mit benannten Ebenen."
+  };
+  for (const id of ["buildings", "water", "parks", "meadows", "forest"]) {
+    HELP["hatch-spacing-" + id] = "Abstand der Schraffurlinien in Millimetern. Er muss mindestens das 1,2-fache der Strichstärke der Ebene sein.";
+    HELP["hatch-angle-" + id] = "Richtung der Schraffur auf dem Papier, im Uhrzeigersinn von der Waagerechten. 45° ist die Diagonale.";
+  }
+  for (const [id, text] of Object.entries(HELP)) {
+    const el = control(id);
+    if (!el) continue;
+    el.title = text;
+    if (id === "export-svg") continue;  // the sticky export bar stays compact
+    const note = document.createElement("small");
+    note.className = "help";
+    note.textContent = text;
+    (el.closest("label") || el).after(note);
+  }
+  for (const el of document.querySelectorAll("#pen-colors .pen input")) {
+    el.title = el.type === "color" ? "Stiftfarbe dieser Ebene" : "Strichstärke dieses Stifts in Millimetern. Sie geht in die Abstandsberechnung ein.";
+  }
+  function applyView() {
+    const mode = control("ui-mode").value;
+    const dark = mode === "dark" || (mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.mode = dark ? "dark" : "light";
+    control("controls").classList.toggle("nohelp", !control("show-help").checked);
+  }
+  control("ui-mode").addEventListener("change", () => { applyView(); saveView(); });
+  control("show-help").addEventListener("change", () => { applyView(); saveView(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyView);
+  applyView();
+
 }
 
 if (typeof L === "undefined") {
@@ -1841,8 +1950,8 @@ def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
     st.title("Stadtkarte für den Stiftplotter")
     st.caption("Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.")
-    st.caption("App-Stand 30 · Kartenbasis v9")
-    components.html(KARTE, height=720, scrolling=True)
+    st.caption("App-Stand 31 · Kartenbasis v9")
+    components.html(KARTE, height=860, scrolling=False)
 
 
 if __name__ == "__main__":
