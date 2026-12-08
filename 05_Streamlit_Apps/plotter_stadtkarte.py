@@ -34,6 +34,12 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 #controls label { font-size: 13px; font-weight: 600; }
 #controls h2 { font-size: 17px; margin: 5px 0 0; }
 #controls small { color: #526055; }
+#theme-gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 10px; }
+#theme-gallery button { display: grid; gap: 4px; padding: 4px; border: 2px solid #d0d4da; border-radius: 8px;
+  background: #fff; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; text-align: left; color: #222; }
+#theme-gallery button:hover { border-color: #8a94a3; }
+#theme-gallery button[aria-pressed="true"] { border-color: #1f78c1; box-shadow: 0 0 0 1px #1f78c1; }
+#theme-gallery svg { width: 100%; height: auto; display: block; border-radius: 4px; background: #fff; border: 1px solid #e6e8ec; }
 #custom-size { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 #custom-size[hidden] { display: none; }
 #custom-size input { width: 100%; box-sizing: border-box; }
@@ -136,6 +142,7 @@ body { margin: 0; font-family: system-ui, sans-serif; }
     <small>Symbole bleiben auf dem Papier aufrecht, auch bei gedrehter Karte. Gleiche Symbole nähern sich nicht näher als das 1,6-fache der Größe.</small>
     <div id="symbol-list"></div>
     <h2>Stiftfarben</h2>
+    <div id="theme-gallery" role="group" aria-label="Themes"></div>
     <label for="theme">Theme</label>
     <select id="theme"></select>
     <div id="pen-colors"></div>
@@ -1747,13 +1754,57 @@ function startMap() {
     }
     control("color-" + id).addEventListener("input", () => {
       control("theme").value = "custom";
+      syncGallery();
       saveView();
     });
   }
+  // Gallery: a small plotter-style sample map per theme, drawn in that theme's pen colours.
+  function themePreview(key) {
+    const t = themes[key];
+    const hatch = (name, color, angle = 45) => '<pattern id="tp-' + key + '-' + name +
+      '" width="2.6" height="2.6" patternUnits="userSpaceOnUse" patternTransform="rotate(' + angle + ')">' +
+      '<line x1="0" y1="0" x2="0" y2="2.6" stroke="' + color + '" stroke-width=".7"/></pattern>';
+    const fill = name => 'url(#tp-' + key + '-' + name + ')';
+    return '<svg viewBox="0 0 120 76" role="img" aria-hidden="true"><defs>' +
+      hatch("parks", t.parks) + hatch("meadows", t.meadows, 135) + hatch("water", t.water) +
+      hatch("buildings", t.buildings) + '</defs>' +
+      '<rect x="6" y="6" width="42" height="26" fill="' + fill("parks") + '" stroke="' + t.parks + '" stroke-width=".8"/>' +
+      '<rect x="52" y="6" width="30" height="16" fill="' + fill("meadows") + '" stroke="' + t.meadows + '" stroke-width=".8"/>' +
+      [[92, 14], [104, 10], [100, 22], [112, 20]].map(([x, y]) =>
+        '<circle cx="' + x + '" cy="' + y + '" r="4" fill="none" stroke="' + t.forest + '" stroke-width=".9"/>').join("") +
+      '<path d="M0 54 C30 44 60 60 120 46 L120 58 C60 70 30 56 0 66 Z" fill="' + fill("water") +
+        '" stroke="' + t.water + '" stroke-width=".8"/>' +
+      [[8, 38, 14, 10], [26, 38, 12, 10], [42, 36, 16, 8]].map(([x, y, w, h]) =>
+        '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + fill("buildings") +
+        '" stroke="' + t.buildings + '" stroke-width=".8"/>').join("") +
+      '<path d="M0 34 L120 34" stroke="' + t["road-haupt"] + '" stroke-width="2.4" fill="none"/>' +
+      '<path d="M62 0 L62 76" stroke="' + t["road-neben"] + '" stroke-width="1.6" fill="none"/>' +
+      '<path d="M84 34 L84 76" stroke="' + t["road-wohn"] + '" stroke-width="1" fill="none"/>' +
+      '<path d="M66 38 L116 38" stroke="' + t["road-fuss"] + '" stroke-width=".9" stroke-dasharray="3 2" fill="none"/>' +
+      '<path d="M0 72 L120 72 M0 74 L120 74" stroke="' + t["rail-tram"] + '" stroke-width=".7" fill="none"/>' +
+      '</svg>';
+  }
+  const galleryEl = control("theme-gallery");
+  galleryEl.innerHTML = Object.entries(themes).map(([key, {label}]) =>
+    '<button type="button" data-theme="' + key + '" aria-pressed="false">' + themePreview(key) +
+    '<span>' + label + '</span></button>').join("");
+  function syncGallery() {
+    for (const button of galleryEl.querySelectorAll("button")) {
+      button.setAttribute("aria-pressed", String(button.dataset.theme === control("theme").value));
+    }
+  }
+  galleryEl.addEventListener("click", event => {
+    const button = event.target.closest("button[data-theme]");
+    if (!button) return;
+    control("theme").value = button.dataset.theme;
+    control("theme").dispatchEvent(new Event("change"));
+  });
   control("theme").addEventListener("change", () => {
     if (control("theme").value in themes) applyTheme(control("theme").value);
+    syncGallery();
     saveView();
   });
+  syncGallery();
   for (const id of drawingControls) {
     const savedFlag = view.settings?.[id];
     const oldGreen = /^layer-(parks|meadows|forest)$/.test(id) ? view.settings?.["layer-green"] : undefined;
@@ -1790,7 +1841,7 @@ def main():
     st.set_page_config(page_title="Stadtkarte für den Stiftplotter", layout="wide")
     st.title("Stadtkarte für den Stiftplotter")
     st.caption("Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.")
-    st.caption("App-Stand 29 · Kartenbasis v9")
+    st.caption("App-Stand 30 · Kartenbasis v9")
     components.html(KARTE, height=720, scrolling=True)
 
 
