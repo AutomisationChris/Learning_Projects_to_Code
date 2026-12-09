@@ -153,9 +153,11 @@ body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); col
     <label><input id="draw-border" type="checkbox"> Umrandung zeichnen</label>
     <p id="drawing-area"></p>
     <label><input id="clean-roads" type="checkbox" checked> Straßennetz vereinfachen</label>
-    <label><input id="satellite-cover" type="checkbox"> Landnutzung aus Satellitendaten ergänzen</label>
+    <label for="clean-length">Stichstraßen kürzer als (mm)
+      <input id="clean-length" type="number" min="0" step="any" value="3"></label>
+    <label><input id="clean-service" type="checkbox"> Zufahrten und Parkplatzwege weglassen</label>
     <label><input id="clear-bridges" type="checkbox" checked> Wasserschraffur an Brücken aussparen</label>
-    <small>„Straßennetz vereinfachen“ und „Landnutzung aus Satellitendaten“ sind für spätere Schritte vorgemerkt. Die Brückenoption wirkt auf die Wasserschraffur.</small>
+    <small>Die Brückenoption hält die Wasserschraffur unter Brücken frei. Die Vereinfachung wirkt auf die Ebene „Straßen und Wege“.</small>
     <h2>SVG-Ebenen</h2>
     <label><input id="layer-roads" type="checkbox" checked> Straßen und Wege</label>
     <label><input id="layer-rail" type="checkbox" checked> Schienen und Tram</label>
@@ -164,6 +166,17 @@ body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); col
     <label><input id="layer-parks" type="checkbox"> Parks und Gärten</label>
     <label><input id="layer-meadows" type="checkbox"> Wiesen und Freiflächen</label>
     <label><input id="layer-forest" type="checkbox"> Wald</label>
+    <label><input id="layer-landuse" type="checkbox"> Weitere Landnutzung (OSM)</label>
+    <details id="landuse-types">
+      <summary>Welche Landnutzung?</summary>
+      <label><input id="lu-allotments" type="checkbox" checked> Kleingärten</label>
+      <label><input id="lu-cemetery" type="checkbox" checked> Friedhöfe</label>
+      <label><input id="lu-sports" type="checkbox" checked> Sport- und Spielplätze</label>
+      <label><input id="lu-farmland" type="checkbox"> Acker, Obst, Weinbau</label>
+      <label><input id="lu-industrial" type="checkbox"> Gewerbe und Industrie</label>
+      <label><input id="lu-residential" type="checkbox"> Wohngebiete</label>
+      <label><input id="lu-other" type="checkbox"> Brachen und Baustellen</label>
+    </details>
     <label><input id="layer-symbols" type="checkbox" checked> Symbole (Kirchen, Bahnhöfe …)</label>
     <h2>Symbole</h2>
     <label for="symbol-size">Symbolgröße (mm)
@@ -240,6 +253,12 @@ body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); col
         <input id="hatch-spacing-forest" type="number" min="0.1" step="any" value="2"></label>
       <label for="hatch-angle-forest">Winkel (°)
         <input id="hatch-angle-forest" type="number" step="any" value="45"></label>
+    </fieldset>
+    <fieldset class="hatch" id="hatch-landuse"><legend>Weitere Landnutzung</legend>
+      <label for="hatch-spacing-landuse">Abstand (mm)
+        <input id="hatch-spacing-landuse" type="number" min="0.1" step="any" value="3"></label>
+      <label for="hatch-angle-landuse">Winkel (°)
+        <input id="hatch-angle-landuse" type="number" step="any" value="135"></label>
     </fieldset>
   </section>
   <details id="svg-source" hidden>
@@ -662,7 +681,7 @@ function startMap() {
   const themes = {
     // Pen colours derived from the hues of the standard OpenStreetMap map, darkened
     // so they read as lines on white paper: orange houses, green parks, blue water.
-    osm: {label: "OSM Original", roads: "#6b625a", buildings: "#e0832e", water: "#4a9fd4",
+    osm: {label: "OSM Original", landuse: "#b8a06a", roads: "#6b625a", buildings: "#e0832e", water: "#4a9fd4",
       parks: "#3da35d", meadows: "#8fcf5a", forest: "#2e7d46", border: "#3a3a3a",
       "sym-verkehr": "#1f78c1", "sym-kultur": "#8a5a1c", "sym-freizeit": "#2f9a52",
       "sym-gesundheit": "#c23b3b"},
@@ -709,12 +728,14 @@ function startMap() {
     "road-feld": "#8a6a3a"});
   for (const theme of Object.values(themes)) {
     for (const item of roadClasses) theme["road-" + item.id] ??= theme.roads;
+    theme.landuse ??= theme.meadows;
     theme["rail-tram"] ??= theme.roads;
     theme["rail-bahn"] ??= theme.roads;
   }
   const colorSlots = [
     ["roads", "Straßen (ohne Klassen)", 0.3], ["buildings", "Gebäude", 0.25], ["water", "Wasser", 0.25],
     ["parks", "Parks", 0.25], ["meadows", "Wiesen", 0.25], ["forest", "Wald", 0.25],
+    ["landuse", "Weitere Landnutzung", 0.25],
     ["border", "Umrandung", 0.4],
     ["road-autobahn", "Straßen · Autobahn", 0.5], ["road-haupt", "Straßen · Hauptstraße", 0.4],
     ["road-land", "Straßen · Landesstraße", 0.35], ["road-neben", "Straßen · Nebenstraße", 0.3],
@@ -839,7 +860,8 @@ function startMap() {
     water: {label: "Wasser", color: "#256db0"},
     parks: {label: "Parks und Gärten", color: "#477840"},
     meadows: {label: "Wiesen und Freiflächen", color: "#6a9a3c"},
-    forest: {label: "Wald", color: "#2f5a2c"}
+    forest: {label: "Wald", color: "#2f5a2c"},
+    landuse: {label: "Weitere Landnutzung", color: "#8a7440"}
   };
 
   function lineToPath(points, polygon, onPaper) {
@@ -1146,8 +1168,9 @@ function startMap() {
     const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder, hatch,
       bridgeBlockers: blockers = [], colors = {}, forest = {mode: "hatch"},
       symbols = {byCategory: {}, count: 0}, widths = {}, roadClassesOn = false, dash = {length: 1.6, gap: 1},
-      roadStrip = {}, rail = {gauge: 1, tie: 2.2, tieLength: 1.6}} = geometry;
-    const stats = {cut: 0, dashLines: 0, dashPieces: 0, stripLines: 0, railLines: 0};
+      roadStrip = {}, rail = {gauge: 1, tie: 2.2, tieLength: 1.6},
+      simplify = {on: false, minLength: 3, dropService: false}} = geometry;
+    const stats = {cut: 0, dashLines: 0, dashPieces: 0, stripLines: 0, railLines: 0, simplified: 0};
     let count = 0;
     const groups = [];
     const group = (id, label, color, paths, width = 0.2) =>
@@ -1181,7 +1204,27 @@ function startMap() {
         }
         continue;
       }
-      const drawn = lines.flatMap(line => {
+      // Simplify: drop service roads (optional) and short dead ends / loose pieces. A piece is a
+      // dead end when one of its end points is used by no other road piece.
+      let roadLines = lines;
+      if (id === "roads" && simplify.on) {
+        const keyOf = point => point[0].toFixed(7) + "," + point[1].toFixed(7);
+        const uses = new Map();
+        for (const line of lines) for (const key of new Set(line.map(keyOf))) uses.set(key, (uses.get(key) || 0) + 1);
+        roadLines = lines.filter(line => {
+          if (simplify.dropService && line.tags?.highway === "service") { stats.simplified++; return false; }
+          if (line.length < 2 || !(simplify.minLength > 0)) return true;
+          const pts = line.map(project);
+          if (!pts.every(Boolean)) return true;
+          let length = 0;
+          for (let i = 1; i < pts.length; i++) length += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+          if (length >= simplify.minLength) return true;
+          const openEnd = uses.get(keyOf(line[0])) === 1 || uses.get(keyOf(line.at(-1))) === 1;
+          if (openEnd) { stats.simplified++; return false; }
+          return true;
+        });
+      }
+      const drawn = roadLines.flatMap(line => {
         const points = line.map(project);
         if (id === "roads") {
           const cls = roadClassOf(line.tags);
@@ -1251,6 +1294,15 @@ function startMap() {
     return {svg, count, bridgeCuts: stats.cut, symbolCount: symbols.count, stats};
   }
 
+  const landuseTypes = {
+    allotments: [[["landuse", "allotments"]]],
+    cemetery: [[["landuse", "cemetery"]], [["amenity", "grave_yard"]]],
+    sports: [[["leisure", "pitch"]], [["leisure", "sports_centre"]], [["leisure", "playground"]]],
+    farmland: [[["landuse", "farmland"]], [["landuse", "orchard"]], [["landuse", "vineyard"]], [["landuse", "farmyard"]]],
+    industrial: [[["landuse", "industrial"]], [["landuse", "commercial"]], [["landuse", "retail"]]],
+    residential: [[["landuse", "residential"]]],
+    other: [[["landuse", "brownfield"]], [["landuse", "construction"]], [["landuse", "quarry"]]]
+  };
   const layerFilters = {
     roads: [[["highway"], ["area", "!yes"]]],
     rail: [[["railway", "tram"], ["tunnel", "!yes"]], [["railway", "rail"], ["tunnel", "!yes"]],
@@ -1262,11 +1314,15 @@ function startMap() {
       [["landuse", "grass"]], [["landuse", "meadow"]], [["landuse", "village_green"]],
       [["landuse", "recreation_ground"]], [["natural", "grassland"]]
     ],
-    forest: [[["natural", "wood"]], [["landuse", "forest"]]]
+    forest: [[["natural", "wood"]], [["landuse", "forest"]]],
+    // Additional land use: only the kinds ticked in the list are queried and drawn.
+    get landuse() {
+      return Object.entries(landuseTypes).filter(([id]) => control("lu-" + id).checked).flatMap(([, f]) => f);
+    }
   };
 
   // A way tagged for several green layers is drawn once, in this priority order.
-  const greenLayers = ["parks", "meadows", "forest"];
+  const greenLayers = ["parks", "meadows", "forest", "landuse"];
   const areaLayers = ["buildings", "water", ...greenLayers];
   function greenOwner(tags) {
     return greenLayers.find(id => tagsMatch(tags, id));
@@ -1542,6 +1598,16 @@ function startMap() {
         return;
       }
     }
+    const simplify = {on: control("clean-roads").checked, minLength: control("clean-length").valueAsNumber,
+      dropService: control("clean-service").checked};
+    if (selectedLayers.includes("roads") && simplify.on && !(simplify.minLength >= 0)) {
+      message.textContent = "Gib für die Mindestlänge der Stichstraßen einen Wert ab 0 mm ein.";
+      return;
+    }
+    if (selectedLayers.includes("landuse") && !Object.keys(landuseTypes).some(id => control("lu-" + id).checked)) {
+      message.textContent = "Wähle für „Weitere Landnutzung“ mindestens eine Art aus.";
+      return;
+    }
     const roadStrip = {};
     if (control("road-fill").checked) {
       for (const id of ["autobahn", "haupt", "land", "neben", "wohn"]) {
@@ -1623,7 +1689,7 @@ function startMap() {
     const sin = Math.sin(angle);
     const scale = worldScale;
     const geometry = {
-      paperWidth, paperHeight, polygon, hatch, forest, widths, dash, roadStrip, rail, roadClassesOn: control("road-classes").checked,
+      paperWidth, paperHeight, polygon, hatch, forest, widths, dash, roadStrip, rail, simplify, roadClassesOn: control("road-classes").checked,
       drawBorder: control("draw-border").checked,
       colors: Object.fromEntries(colorIds.map(id => [id, control("color-" + id).value])),
       onPaper: ([x,y]) => (x + paperWidth / 2).toFixed(3) + " " + (y + paperHeight / 2).toFixed(3),
@@ -1661,6 +1727,7 @@ function startMap() {
         (selectedLayers.includes("roads") ? " Fuß-/Radwege: " + result.stats.dashLines +
           " Linien in " + result.stats.dashPieces + " Striche zerlegt; Fahrbahnstreifen: " +
           result.stats.stripLines + "." : "") +
+        (selectedLayers.includes("roads") && simplify.on ? " Straßennetz vereinfacht: " + result.stats.simplified + " Stücke entfernt." : "") +
         (result.stats.railLines ? " Schienen: " + result.stats.railLines + " Linien." : "") +
         (result.bridgeCuts ? " " + result.bridgeCuts + " Schraffurlinien an Brücken unterbrochen." : "");
     } catch (error) {
@@ -1724,12 +1791,12 @@ function startMap() {
     '<details><summary>' + name + '</summary>' + symbolCatalog.filter(item => item.cat === cat).map(item =>
       '<label><input type="checkbox" id="sym-' + item.id + '" checked> ' + item.label + '</label>').join("") +
     '</details>').join("");
-  const hatchControls = ["buildings", "water", "parks", "meadows", "forest"].flatMap(id =>
+  const hatchControls = ["buildings", "water", "parks", "meadows", "forest", "landuse"].flatMap(id =>
     ["hatch-spacing-" + id, "hatch-angle-" + id]);
   const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation", "paper-margin",
     ...hatchControls, "forest-mode", "forest-sym-spacing", "forest-sym-size", "symbol-size", "dash-length", "dash-gap",
-    "rw-autobahn", "rw-haupt", "rw-land", "rw-neben", "rw-wohn", "rail-gauge", "rail-tie", "rail-tie-length", "ui-mode"];
-  const drawingControls = ["draw-border", "clean-roads", "satellite-cover", "clear-bridges",
+    "rw-autobahn", "rw-haupt", "rw-land", "rw-neben", "rw-wohn", "rail-gauge", "rail-tie", "rail-tie-length", "clean-length", "ui-mode"];
+  const drawingControls = ["draw-border", "clean-roads", "clean-service", "clear-bridges", ...Object.keys(landuseTypes).map(id => "lu-" + id),
     ...Object.keys(layerStyles).map(id => "layer-" + id), "layer-symbols",
     ...symbolCatalog.map(item => "sym-" + item.id), "road-classes", "road-fill", "hatch-gap", "show-help"];
   const settingIds = [...formatControls, ...drawingControls, "theme",
@@ -1875,8 +1942,17 @@ function startMap() {
     "scale-from-map": "Berechnet den Maßstab aus dem Kartenzoom, so wie die Karte gerade angezeigt wird.",
     "paper-margin": "Weißer Rand um die Zeichnung in Millimetern. Verkleinert die nutzbare Plotfläche, nicht den Maßstab.",
     "draw-border": "Zeichnet den Rand der gewählten Form als eigene Ebene „Umrandung“.",
-    "clean-roads": "Noch ohne Wirkung, für einen späteren Schritt vorgemerkt.",
-    "satellite-cover": "Noch ohne Wirkung, für einen späteren Schritt vorgemerkt.",
+    "clean-roads": "Entfernt kurze Stichstraßen und Wegstücke (kürzer als der Wert darunter), die nur an einem Ende an das Netz anschließen. Das spart Plotzeit.",
+    "clean-length": "Länge auf dem Papier in Millimetern. Kürzere Stichstraßen und lose Stücke werden entfernt. 0 = nichts entfernen.",
+    "clean-service": "Lässt Zufahrten, Hofeinfahrten und Parkplatzwege (OSM: service) ganz weg.",
+    "layer-landuse": "Zusätzliche Flächen aus OSM als Umriss mit Schraffur. Welche Arten, wählst du in der Liste darunter. Echte Satellitendaten werden nicht verwendet.",
+    "lu-allotments": "Kleingartenanlagen.",
+    "lu-cemetery": "Friedhöfe.",
+    "lu-sports": "Sportplätze, Sportanlagen und Spielplätze.",
+    "lu-farmland": "Ackerland, Obstplantagen, Weinberge und Hofflächen.",
+    "lu-industrial": "Gewerbe-, Industrie- und Handelsflächen.",
+    "lu-residential": "Wohngebiete als große Fläche. Bedeckt in Städten schnell alles.",
+    "lu-other": "Brachflächen, Baustellen und Steinbrüche.",
     "clear-bridges": "Spart die Wasserschraffur unter Brücken aus, damit die Brücke frei bleibt.",
     "layer-roads": "Straßen und Wege als Linien oder Streifen. Fuß- und Radwege sind gestrichelt.",
     "layer-rail": "Bahngleise und Tram. Tram wird als Doppellinie gezeichnet, Bahn als Linie mit Schwellen.",
@@ -1906,7 +1982,7 @@ function startMap() {
     "forest-sym-size": "Größe eines Baumsymbols in Millimetern.",
     "export-svg": "Lädt jetzt erst die OSM-Daten, rechnet alles und erzeugt genau eine SVG mit benannten Ebenen."
   };
-  for (const id of ["buildings", "water", "parks", "meadows", "forest"]) {
+  for (const id of ["buildings", "water", "parks", "meadows", "forest", "landuse"]) {
     HELP["hatch-spacing-" + id] = "Abstand der Schraffurlinien in Millimetern. Er muss mindestens das 1,2-fache der Strichstärke der Ebene sein.";
     HELP["hatch-angle-" + id] = "Richtung der Schraffur auf dem Papier, im Uhrzeigersinn von der Waagerechten. 45° ist die Diagonale.";
   }
@@ -2093,9 +2169,11 @@ body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); col
     <label><input id="draw-border" type="checkbox"> Draw border</label>
     <p id="drawing-area"></p>
     <label><input id="clean-roads" type="checkbox" checked> Simplify road network</label>
-    <label><input id="satellite-cover" type="checkbox"> Add land use from satellite data</label>
-    <label><input id="clear-bridges" type="checkbox" checked> Leave water hatching clear at bridges</label>
-    <small>“Simplify road network” and “Add land use from satellite data” are reserved for later steps. The bridge option affects the water hatching.</small>
+    <label for="clean-length">Dead-end roads shorter than (mm)
+      <input id="clean-length" type="number" min="0" step="any" value="3"></label>
+    <label><input id="clean-service" type="checkbox"> Omit service roads and parking aisles</label>
+    <label><input id="clear-bridges" type="checkbox" checked> Leave water hatching open at bridges</label>
+    <small>The bridge option keeps the water hatching free under bridges. The simplification applies to the "Roads and paths" layer.</small>
     <h2>SVG layers</h2>
     <label><input id="layer-roads" type="checkbox" checked> Roads and paths</label>
     <label><input id="layer-rail" type="checkbox" checked> Rails and tram</label>
@@ -2104,6 +2182,17 @@ body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); col
     <label><input id="layer-parks" type="checkbox"> Parks and gardens</label>
     <label><input id="layer-meadows" type="checkbox"> Meadows and open land</label>
     <label><input id="layer-forest" type="checkbox"> Forest</label>
+    <label><input id="layer-landuse" type="checkbox"> Additional land use (OSM)</label>
+    <details id="landuse-types">
+      <summary>Which land use?</summary>
+      <label><input id="lu-allotments" type="checkbox" checked> Allotments</label>
+      <label><input id="lu-cemetery" type="checkbox" checked> Cemeteries</label>
+      <label><input id="lu-sports" type="checkbox" checked> Sports fields and playgrounds</label>
+      <label><input id="lu-farmland" type="checkbox"> Farmland, orchards, vineyards</label>
+      <label><input id="lu-industrial" type="checkbox"> Commercial and industrial</label>
+      <label><input id="lu-residential" type="checkbox"> Residential areas</label>
+      <label><input id="lu-other" type="checkbox"> Brownfield and construction</label>
+    </details>
     <label><input id="layer-symbols" type="checkbox" checked> Symbols (churches, stations …)</label>
     <h2>Symbols</h2>
     <label for="symbol-size">Symbol size (mm)
@@ -2180,6 +2269,12 @@ body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); col
         <input id="hatch-spacing-forest" type="number" min="0.1" step="any" value="2"></label>
       <label for="hatch-angle-forest">Angle (°)
         <input id="hatch-angle-forest" type="number" step="any" value="45"></label>
+    </fieldset>
+    <fieldset class="hatch" id="hatch-landuse"><legend>Additional land use</legend>
+      <label for="hatch-spacing-landuse">Spacing (mm)
+        <input id="hatch-spacing-landuse" type="number" min="0.1" step="any" value="3"></label>
+      <label for="hatch-angle-landuse">Angle (°)
+        <input id="hatch-angle-landuse" type="number" step="any" value="135"></label>
     </fieldset>
   </section>
   <details id="svg-source" hidden>
@@ -2602,7 +2697,7 @@ function startMap() {
   const themes = {
     // Pen colours derived from the hues of the standard OpenStreetMap map, darkened
     // so they read as lines on white paper: orange houses, green parks, blue water.
-    osm: {label: "OSM Original", roads: "#6b625a", buildings: "#e0832e", water: "#4a9fd4",
+    osm: {label: "OSM Original", landuse: "#b8a06a", roads: "#6b625a", buildings: "#e0832e", water: "#4a9fd4",
       parks: "#3da35d", meadows: "#8fcf5a", forest: "#2e7d46", border: "#3a3a3a",
       "sym-verkehr": "#1f78c1", "sym-kultur": "#8a5a1c", "sym-freizeit": "#2f9a52",
       "sym-gesundheit": "#c23b3b"},
@@ -2649,12 +2744,14 @@ function startMap() {
     "road-feld": "#8a6a3a"});
   for (const theme of Object.values(themes)) {
     for (const item of roadClasses) theme["road-" + item.id] ??= theme.roads;
+    theme.landuse ??= theme.meadows;
     theme["rail-tram"] ??= theme.roads;
     theme["rail-bahn"] ??= theme.roads;
   }
   const colorSlots = [
     ["roads", "Roads (no classes)", 0.3], ["buildings", "Buildings", 0.25], ["water", "Water", 0.25],
     ["parks", "Parks", 0.25], ["meadows", "Meadows", 0.25], ["forest", "Forest", 0.25],
+    ["landuse", "Additional land use", 0.25],
     ["border", "Border", 0.4],
     ["road-autobahn", "Roads · Motorway", 0.5], ["road-haupt", "Roads · Main road", 0.4],
     ["road-land", "Roads · Secondary road", 0.35], ["road-neben", "Roads · Minor road", 0.3],
@@ -2779,7 +2876,8 @@ function startMap() {
     water: {label: "Water", color: "#256db0"},
     parks: {label: "Parks and gardens", color: "#477840"},
     meadows: {label: "Meadows and open land", color: "#6a9a3c"},
-    forest: {label: "Forest", color: "#2f5a2c"}
+    forest: {label: "Forest", color: "#2f5a2c"},
+    landuse: {label: "Additional land use", color: "#8a7440"}
   };
 
   function lineToPath(points, polygon, onPaper) {
@@ -3086,8 +3184,9 @@ function startMap() {
     const {paperWidth, paperHeight, polygon, onPaper, project, drawBorder, hatch,
       bridgeBlockers: blockers = [], colors = {}, forest = {mode: "hatch"},
       symbols = {byCategory: {}, count: 0}, widths = {}, roadClassesOn = false, dash = {length: 1.6, gap: 1},
-      roadStrip = {}, rail = {gauge: 1, tie: 2.2, tieLength: 1.6}} = geometry;
-    const stats = {cut: 0, dashLines: 0, dashPieces: 0, stripLines: 0, railLines: 0};
+      roadStrip = {}, rail = {gauge: 1, tie: 2.2, tieLength: 1.6},
+      simplify = {on: false, minLength: 3, dropService: false}} = geometry;
+    const stats = {cut: 0, dashLines: 0, dashPieces: 0, stripLines: 0, railLines: 0, simplified: 0};
     let count = 0;
     const groups = [];
     const group = (id, label, color, paths, width = 0.2) =>
@@ -3121,7 +3220,27 @@ function startMap() {
         }
         continue;
       }
-      const drawn = lines.flatMap(line => {
+      // Simplify: drop service roads (optional) and short dead ends / loose pieces. A piece is a
+      // dead end when one of its end points is used by no other road piece.
+      let roadLines = lines;
+      if (id === "roads" && simplify.on) {
+        const keyOf = point => point[0].toFixed(7) + "," + point[1].toFixed(7);
+        const uses = new Map();
+        for (const line of lines) for (const key of new Set(line.map(keyOf))) uses.set(key, (uses.get(key) || 0) + 1);
+        roadLines = lines.filter(line => {
+          if (simplify.dropService && line.tags?.highway === "service") { stats.simplified++; return false; }
+          if (line.length < 2 || !(simplify.minLength > 0)) return true;
+          const pts = line.map(project);
+          if (!pts.every(Boolean)) return true;
+          let length = 0;
+          for (let i = 1; i < pts.length; i++) length += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+          if (length >= simplify.minLength) return true;
+          const openEnd = uses.get(keyOf(line[0])) === 1 || uses.get(keyOf(line.at(-1))) === 1;
+          if (openEnd) { stats.simplified++; return false; }
+          return true;
+        });
+      }
+      const drawn = roadLines.flatMap(line => {
         const points = line.map(project);
         if (id === "roads") {
           const cls = roadClassOf(line.tags);
@@ -3191,6 +3310,15 @@ function startMap() {
     return {svg, count, bridgeCuts: stats.cut, symbolCount: symbols.count, stats};
   }
 
+  const landuseTypes = {
+    allotments: [[["landuse", "allotments"]]],
+    cemetery: [[["landuse", "cemetery"]], [["amenity", "grave_yard"]]],
+    sports: [[["leisure", "pitch"]], [["leisure", "sports_centre"]], [["leisure", "playground"]]],
+    farmland: [[["landuse", "farmland"]], [["landuse", "orchard"]], [["landuse", "vineyard"]], [["landuse", "farmyard"]]],
+    industrial: [[["landuse", "industrial"]], [["landuse", "commercial"]], [["landuse", "retail"]]],
+    residential: [[["landuse", "residential"]]],
+    other: [[["landuse", "brownfield"]], [["landuse", "construction"]], [["landuse", "quarry"]]]
+  };
   const layerFilters = {
     roads: [[["highway"], ["area", "!yes"]]],
     rail: [[["railway", "tram"], ["tunnel", "!yes"]], [["railway", "rail"], ["tunnel", "!yes"]],
@@ -3202,11 +3330,15 @@ function startMap() {
       [["landuse", "grass"]], [["landuse", "meadow"]], [["landuse", "village_green"]],
       [["landuse", "recreation_ground"]], [["natural", "grassland"]]
     ],
-    forest: [[["natural", "wood"]], [["landuse", "forest"]]]
+    forest: [[["natural", "wood"]], [["landuse", "forest"]]],
+    // Additional land use: only the kinds ticked in the list are queried and drawn.
+    get landuse() {
+      return Object.entries(landuseTypes).filter(([id]) => control("lu-" + id).checked).flatMap(([, f]) => f);
+    }
   };
 
   // A way tagged for several green layers is drawn once, in this priority order.
-  const greenLayers = ["parks", "meadows", "forest"];
+  const greenLayers = ["parks", "meadows", "forest", "landuse"];
   const areaLayers = ["buildings", "water", ...greenLayers];
   function greenOwner(tags) {
     return greenLayers.find(id => tagsMatch(tags, id));
@@ -3482,6 +3614,16 @@ function startMap() {
         return;
       }
     }
+    const simplify = {on: control("clean-roads").checked, minLength: control("clean-length").valueAsNumber,
+      dropService: control("clean-service").checked};
+    if (selectedLayers.includes("roads") && simplify.on && !(simplify.minLength >= 0)) {
+      message.textContent = "Enter a value of 0 mm or more for the dead-end length.";
+      return;
+    }
+    if (selectedLayers.includes("landuse") && !Object.keys(landuseTypes).some(id => control("lu-" + id).checked)) {
+      message.textContent = "Select at least one kind for “Additional land use”.";
+      return;
+    }
     const roadStrip = {};
     if (control("road-fill").checked) {
       for (const id of ["autobahn", "haupt", "land", "neben", "wohn"]) {
@@ -3563,7 +3705,7 @@ function startMap() {
     const sin = Math.sin(angle);
     const scale = worldScale;
     const geometry = {
-      paperWidth, paperHeight, polygon, hatch, forest, widths, dash, roadStrip, rail, roadClassesOn: control("road-classes").checked,
+      paperWidth, paperHeight, polygon, hatch, forest, widths, dash, roadStrip, rail, simplify, roadClassesOn: control("road-classes").checked,
       drawBorder: control("draw-border").checked,
       colors: Object.fromEntries(colorIds.map(id => [id, control("color-" + id).value])),
       onPaper: ([x,y]) => (x + paperWidth / 2).toFixed(3) + " " + (y + paperHeight / 2).toFixed(3),
@@ -3601,6 +3743,7 @@ function startMap() {
         (selectedLayers.includes("roads") ? " Footpaths/cycle paths: " + result.stats.dashLines +
           " lines split into " + result.stats.dashPieces + " dashes; carriageway strips: " +
           result.stats.stripLines + "." : "") +
+        (selectedLayers.includes("roads") && simplify.on ? " Road network simplified: " + result.stats.simplified + " pieces removed." : "") +
         (result.stats.railLines ? " Rails: " + result.stats.railLines + " lines." : "") +
         (result.bridgeCuts ? " " + result.bridgeCuts + " hatch lines interrupted at bridges." : "");
     } catch (error) {
@@ -3664,12 +3807,12 @@ function startMap() {
     '<details><summary>' + name + '</summary>' + symbolCatalog.filter(item => item.cat === cat).map(item =>
       '<label><input type="checkbox" id="sym-' + item.id + '" checked> ' + item.label + '</label>').join("") +
     '</details>').join("");
-  const hatchControls = ["buildings", "water", "parks", "meadows", "forest"].flatMap(id =>
+  const hatchControls = ["buildings", "water", "parks", "meadows", "forest", "landuse"].flatMap(id =>
     ["hatch-spacing-" + id, "hatch-angle-" + id]);
   const formatControls = ["paper", "orientation", "width", "height", "shape", "rotation", "paper-margin",
     ...hatchControls, "forest-mode", "forest-sym-spacing", "forest-sym-size", "symbol-size", "dash-length", "dash-gap",
-    "rw-autobahn", "rw-haupt", "rw-land", "rw-neben", "rw-wohn", "rail-gauge", "rail-tie", "rail-tie-length", "ui-mode"];
-  const drawingControls = ["draw-border", "clean-roads", "satellite-cover", "clear-bridges",
+    "rw-autobahn", "rw-haupt", "rw-land", "rw-neben", "rw-wohn", "rail-gauge", "rail-tie", "rail-tie-length", "clean-length", "ui-mode"];
+  const drawingControls = ["draw-border", "clean-roads", "clean-service", "clear-bridges", ...Object.keys(landuseTypes).map(id => "lu-" + id),
     ...Object.keys(layerStyles).map(id => "layer-" + id), "layer-symbols",
     ...symbolCatalog.map(item => "sym-" + item.id), "road-classes", "road-fill", "hatch-gap", "show-help"];
   const settingIds = [...formatControls, ...drawingControls, "theme",
@@ -3815,8 +3958,17 @@ function startMap() {
     "scale-from-map": "Calculates the scale from the map zoom, as the map is currently displayed.",
     "paper-margin": "White margin around the drawing in millimetres. Reduces the usable plot area, not the scale.",
     "draw-border": "Draws the edge of the chosen shape as its own “Border” layer.",
-    "clean-roads": "No effect yet, reserved for a later step.",
-    "satellite-cover": "No effect yet, reserved for a later step.",
+    "clean-roads": "Removes short dead-end roads and path pieces (shorter than the value below) that connect to the network at one end only. Saves plotting time.",
+    "clean-length": "Length on paper in millimetres. Shorter dead ends and loose pieces are removed. 0 = remove nothing.",
+    "clean-service": "Leaves out service roads, driveways and parking aisles (OSM: service) entirely.",
+    "layer-landuse": "Extra areas from OSM as outline with hatching. Choose which kinds in the list below. No satellite data is used.",
+    "lu-allotments": "Allotment gardens.",
+    "lu-cemetery": "Cemeteries.",
+    "lu-sports": "Sports pitches, sports centres and playgrounds.",
+    "lu-farmland": "Farmland, orchards, vineyards and farmyards.",
+    "lu-industrial": "Commercial, industrial and retail areas.",
+    "lu-residential": "Residential areas as one large area. Quickly covers everything in cities.",
+    "lu-other": "Brownfield, construction sites and quarries.",
     "clear-bridges": "Leaves the water hatching clear under bridges so the bridge stays free.",
     "layer-roads": "Roads and paths as lines or strips. Footpaths and cycle paths are dashed.",
     "layer-rail": "Railway tracks and tram. Tram is drawn as a double line, railway as a line with sleepers.",
@@ -3846,7 +3998,7 @@ function startMap() {
     "forest-sym-size": "Size of one tree symbol in millimetres.",
     "export-svg": "Only now loads the OSM data, computes everything and produces exactly one SVG with named layers."
   };
-  for (const id of ["buildings", "water", "parks", "meadows", "forest"]) {
+  for (const id of ["buildings", "water", "parks", "meadows", "forest", "landuse"]) {
     HELP["hatch-spacing-" + id] = "Spacing of the hatch lines in millimetres. It must be at least 1.2x the line width of the layer.";
     HELP["hatch-angle-" + id] = "Direction of the hatching on the paper, clockwise from horizontal. 45° is the diagonal.";
   }
@@ -3892,14 +4044,14 @@ TEXTE = {
         "name": "Deutsch",
         "title": "Stadtkarte für den Stiftplotter",
         "caption": "Kartenzoom ändert die Ansicht. Ziehe die Griffe, um den Rahmen zu verschieben oder seine Größe zu ändern.",
-        "stand": "App-Stand 32 · Kartenbasis v9",
+        "stand": "App-Stand 33 · Kartenbasis v9",
         "karte": KARTE_DE,
     },
     "en": {
         "name": "English",
         "title": "City map for the pen plotter",
         "caption": "Zooming the map only changes the view. Drag the handles to move the frame or change its size.",
-        "stand": "App version 32 · Map base v9",
+        "stand": "App version 33 · Map base v9",
         "karte": KARTE_EN,
     },
 }
